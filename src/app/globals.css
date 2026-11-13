@@ -1,0 +1,209 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --radius: 8px;
+  --background: #ffffff;
+  --foreground: #141413;
+  --card: #ffffff;
+  --card-foreground: #141413;
+  --popover: #ffffff;
+  --popover-foreground: #141413;
+  --primary: #5A413F;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #B77767;
+  --accent-foreground: #ffffff;
+  --destructive: #ef4444;
+  --destructive-foreground: #fafafa;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --ring: #5A413F;
+
+  /* --- Admin surface scale: Shopify Polaris --------------------- */
+  --admin-canvas: 246 246 247;
+  --admin-panel: 255 255 255;
+  --admin-panel-alt: 250 250 251;
+  --admin-hairline: 225 227 229;
+  --admin-hairline-soft: 241 242 244;
+  --admin-ink: 32 34 35;
+  --admin-ink-soft: 92 95 98;
+  --admin-ink-muted: 140 145 150;
+  --admin-brand: 32 34 35;
+  --admin-brand-solid: 32 34 35;
+  --admin-brand-solid-hover: 15 15 16;
+  --admin-on-brand: 255 255 255;
+  --admin-field: 246 246 247;
+  --admin-ok-bg: 236 253 245;
+  --admin-ok-fg: 6 95 70;
+  --admin-warn-bg: 255 251 235;
+  --admin-warn-fg: 180 83 9;
+  --admin-bad-bg: 254 242 242;
+  --admin-bad-fg: 153 27 27;
+
+  /* Shopify Polaris delicate shadows */
+  --admin-brand-tint: rgba(0, 0, 0, 0.05);
+  --admin-brand-tint-strong: rgba(0, 0, 0, 0.08);
+  --admin-row-hover: rgba(0, 0, 0, 0.02);
+  --admin-shadow: 0 1px 0 rgba(0, 0, 0, 0.05);
+  --admin-shadow-lifted: 0 4px 16px rgba(0, 0, 0, 0.06);
+  --admin-shadow-modal: 0 20px 48px -12px rgba(0, 0, 0, 0.18);
+  --admin-scrim: rgba(0, 0, 0, 0.45);
+}
+
+/* Right-side content stays white/light as Shopify even if dark mode is set */
+:root[data-theme='dark'] {
+  --admin-canvas: 246 246 247;
+  --admin-panel: 255 255 255;
+  --admin-panel-alt: 250 250 251;
+  --admin-hairline: 225 227 229;
+  --admin-hairline-soft: 241 242 244;
+  --admin-ink: 32 34 35;
+  --admin-ink-soft: 92 95 98;
+  --admin-ink-muted: 140 145 150;
+  --admin-brand: 32 34 35;
+  --admin-brand-solid: 32 34 35;
+  --admin-brand-solid-hover: 15 15 16;
+  --admin-on-brand: 255 255 255;
+  --admin-field: 246 246 247;
+  --admin-ok-bg: 236 253 245;
+  --admin-ok-fg: 6 95 70;
+  --admin-warn-bg: 255 251 235;
+  --admin-warn-fg: 180 83 9;
+  --admin-bad-bg: 254 242 242;
+  --admin-bad-fg: 153 27 27;
+
+  --admin-brand-tint: rgba(0, 0, 0, 0.05);
+  --admin-brand-tint-strong: rgba(0, 0, 0, 0.08);
+  --admin-row-hover: rgba(0, 0, 0, 0.02);
+  --admin-shadow: 0 1px 0 rgba(0, 0, 0, 0.05);
+  --admin-shadow-lifted: 0 4px 16px rgba(0, 0, 0, 0.06);
+  --admin-shadow-modal: 0 20px 48px -12px rgba(0, 0, 0, 0.18);
+  --admin-scrim: rgba(0, 0, 0, 0.45);
+}
+
+@layer base {
+  * {
+    @apply border-[#e5e5e5];
+  }
+
+  body {
+    background: rgb(var(--admin-canvas));
+    color: rgb(var(--admin-ink));
+    font-family: var(--font-figtree), sans-serif;
+  }
+
+  /* Native controls (date pickers, selects, scrollbars) need to be told
+     the surface is dark, or they render light chrome on dark panels. */
+  :root[data-theme='dark'] body {
+    color-scheme: dark;
+  }
+}
+
+@layer components {
+  .container-main {
+    @apply w-full max-w-[1440px] mx-auto px-4 lg:px-12;
+  }
+
+  /* Panel: the single card surface every page section sits on.
+     hPanel-style — a hairline and almost no shadow, so many panels on
+     one screen stay calm instead of competing. */
+  .admin-panel {
+    background: rgb(var(--admin-panel));
+    border: 1px solid rgb(var(--admin-hairline));
+    border-radius: 16px;
+    box-shadow: var(--admin-shadow);
+  }
+
+  /* Page header type scale */
+  .admin-title {
+    color: rgb(var(--admin-ink));
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+  }
+
+  .admin-subtitle {
+    color: rgb(var(--admin-ink-soft));
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.55;
+    margin-top: 6px;
+  }
+
+  /* Column heads, stat labels, any secondary label.
+     Deliberately NOT uppercase/tracked: sentence case at a normal weight
+     is what keeps a dense admin readable rather than shouty. */
+  .admin-eyebrow {
+    color: rgb(var(--admin-ink-muted));
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  /* Section label above a group of panels */
+  .admin-section-label {
+    color: rgb(var(--admin-ink));
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+}
+
+.font-abhaya {
+  font-family: var(--font-abhaya), serif;
+}
+
+.font-figtree {
+  font-family: var(--font-figtree), sans-serif;
+}
+
+.font-shopify {
+  font-family: -apple-system, BlinkMacSystemFont, "San Francisco", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #e5e5e5;
+  border-radius: 8px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #d1d1d1;
+}
+
+.sidebar-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
