@@ -41,6 +41,9 @@ import {
   avgValue,
   inrShort,
   duration,
+  METRIC_OPTIONS,
+  DEFAULT_METRIC,
+  metricNoun,
 } from './_funnel';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8080';
@@ -197,12 +200,14 @@ function bothCounts(totals, key, orders) {
  * row names its page and button; hovering opens the full detail card.
  */
 function FunnelChart({ rows, metric, leakKey, totals, prevTotals, values, orders, prevOrders }) {
-  const entry = rows.find((r) => r.key === ENTRY)?.value || 1;
+  const entry = rows.find((r) => r.key === ENTRY)?.value || 0;
+  const entryNoun = metric === 'sessions' ? 'ATC-click sessions' : 'ATC clicks';
   return (
     <div className='space-y-1'>
       {rows.map((r, i) => {
         const isContext = r.key === 'view_item';
-        const width = isContext ? 100 : Math.max(0.6, Math.min(100, (r.value / entry) * 100));
+        // No ATC clicks in range → no scale; leave a sliver rather than divide by zero.
+        const width = isContext ? 100 : entry > 0 ? Math.max(0.6, Math.min(100, (r.value / entry) * 100)) : 0.6;
         const isLeak = r.key === leakKey;
         const both = bothCounts(totals, r.key, orders);
         const prevBoth = bothCounts(prevTotals, r.key, prevOrders);
@@ -244,15 +249,21 @@ function FunnelChart({ rows, metric, leakKey, totals, prevTotals, values, orders
                 <p className='text-[15px] font-bold text-ink'>{fmt(r.value)}</p>
                 <p className='text-[11px] text-ink-soft'>
                   {both.isOrders ? 'Shopify orders' : (
-                    <>
-                      <span className={metric === 'sessions' ? 'font-semibold text-ink' : ''}>{fmt(both.sessions)} sess</span>
-                      {' · '}
-                      <span className={metric === 'clicks' ? 'font-semibold text-ink' : ''}>{fmt(both.clicks)} {r.cta ? 'clicks' : 'events'}</span>
-                    </>
+                    metric === 'sessions' ? (
+                      <>
+                        <span className='font-semibold text-ink'>{fmt(both.sessions)} sessions</span>
+                        {' · '}{fmt(both.clicks)} {r.cta ? 'clicks' : 'events'}
+                      </>
+                    ) : (
+                      <>
+                        <span className='font-semibold text-ink'>{fmt(both.clicks)} {r.cta ? 'clicks' : 'events'}</span>
+                        {' · '}{fmt(both.sessions)} sessions
+                      </>
+                    )
                   )}
                 </p>
                 <p className='text-[11px] text-ink-muted'>
-                  {isContext ? `ATC rate ${pct(rate(entry, r.value), 2)}` : `${pct(r.ofEntry)} of ATC clicks`}
+                  {isContext ? `ATC rate ${pct(rate(entry, r.value), 2)}` : `${pct(r.ofEntry)} of ${entryNoun}`}
                   {' · '}
                   <Delta cur={r.value} prev={r.prev} />
                 </p>
@@ -551,7 +562,7 @@ function DailyChart({ daily, stageKey, metric, ordersDaily }) {
           style={{ left: `${Math.min(80, (hover.i / Math.max(1, points.length)) * 100)}%` }}
         >
           <p className='font-semibold text-ink'>{format(new Date(`${hover.date}T00:00:00`), 'EEE, d MMM yyyy')}</p>
-          <p className='text-ink-soft'>{fmt(hover.value)} {stageKey === 'purchase' && ordersDaily ? 'orders' : metric}</p>
+          <p className='text-ink-soft'>{fmt(hover.value)} {stageKey === 'purchase' && ordersDaily ? 'orders' : metricNoun(metric)}</p>
           {Number.isFinite(hover.step) && <p className='text-ink-muted'>{pct(hover.step)} of previous step</p>}
         </div>
       )}
@@ -737,7 +748,9 @@ export default function CheckoutFunnelPage() {
   const [preset, setPreset] = useState('7d');
   const [startDate, setStartDate] = useState(day(subDays(new Date(), 7)));
   const [endDate, setEndDate] = useState(day(subDays(new Date(), 1)));
-  const [metric, setMetric] = useState('sessions');
+  const [metric, setMetric] = useState(DEFAULT_METRIC);
+  // CTA steps (ATC, Proceed, Pay now) are button presses, so their events read as clicks.
+  const ctaNoun = metric === 'sessions' ? 'sessions' : 'clicks';
   const [purchaseSource, setPurchaseSource] = useState('shopify');
   const [breakdown, setBreakdown] = useState('channel');
   const [segmentRateMode, setSegmentRateMode] = useState('step');
@@ -850,7 +863,7 @@ export default function CheckoutFunnelPage() {
             <span className={FILTER_LABEL}>Count by</span>
             <Segmented
               size='sm'
-              options={[{ key: 'sessions', label: 'Sessions' }, { key: 'clicks', label: 'Clicks' }]}
+              options={METRIC_OPTIONS}
               value={metric}
               onChange={setMetric}
             />
@@ -889,9 +902,9 @@ export default function CheckoutFunnelPage() {
       {data && (
         <div className={`space-y-6 transition-opacity ${loading ? 'opacity-60' : ''}`}>
           <div className='grid grid-cols-2 gap-4 lg:grid-cols-5'>
-            <Kpi icon={MousePointerClick} label={`ATC clicks (${metric})`} value={fmt(t.atc_click[metric])} cur={t.atc_click[metric]} prev={p.atc_click[metric]} />
-            <Kpi icon={ShoppingCart} label={`Proceed to checkout (${metric})`} value={fmt(t.begin_checkout[metric])} cur={t.begin_checkout[metric]} prev={p.begin_checkout[metric]} />
-            <Kpi icon={CreditCard} label={`Pay now (${metric})`} value={fmt(t.add_payment_info[metric])} cur={t.add_payment_info[metric]} prev={p.add_payment_info[metric]} />
+            <Kpi icon={MousePointerClick} label={`ATC clicks (${ctaNoun})`} value={fmt(t.atc_click[metric])} cur={t.atc_click[metric]} prev={p.atc_click[metric]} />
+            <Kpi icon={ShoppingCart} label={`Proceed to checkout (${ctaNoun})`} value={fmt(t.begin_checkout[metric])} cur={t.begin_checkout[metric]} prev={p.begin_checkout[metric]} />
+            <Kpi icon={CreditCard} label={`Pay now (${ctaNoun})`} value={fmt(t.add_payment_info[metric])} cur={t.add_payment_info[metric]} prev={p.add_payment_info[metric]} />
             <Kpi
               icon={Receipt}
               label={useShopify ? 'Orders (Shopify website)' : 'Purchases (GA4)'}
@@ -913,7 +926,7 @@ export default function CheckoutFunnelPage() {
           {data.discovery && (
             <Card
               title='Discovery & intent'
-              subtitle='What shoppers do around the funnel. Count follows the Sessions / Clicks toggle; hover a tile for its GA4 event. Removed from cart: a fall is good.'
+              subtitle='What shoppers do around the funnel. Count follows the Events / Sessions toggle; hover a tile for its GA4 event. Removed from cart: a fall is good.'
             >
               <DiscoveryStrip
                 discovery={data.discovery}
@@ -929,7 +942,8 @@ export default function CheckoutFunnelPage() {
           <div className='grid gap-6 xl:grid-cols-[1fr_380px]'>
             <Card
               title='Funnel'
-              subtitle={`Bars = ${metric === 'sessions' ? 'sessions in which each step happened' : 'total clicks / events'} (toggle above), scaled to ATC clicks. Each row shows its page and button, plus both sessions and clicks — hover a row for details.`}
+              subtitle={`Bold numbers, bars, % and drops = ${metric === 'sessions' ? 'sessions in which each step happened' : 'events (button clicks on CTA steps) — repeats in a session all count'}, bars scaled to Add to cart click. The smaller figure is the other count. Purchase = ${useShopify ? 'Shopify orders' : 'GA4 purchases'}. This toggle is the page's Count by toggle. Hover a row for details.`}
+              actions={<Segmented size='sm' options={METRIC_OPTIONS} value={metric} onChange={setMetric} />}
             >
               <FunnelChart
                 rows={rows}
@@ -990,7 +1004,7 @@ export default function CheckoutFunnelPage() {
                       <div className='mb-1 flex items-baseline justify-between gap-2 text-xs'>
                         <span className='font-semibold text-ink'>{CTA_LABELS[key]}</span>
                         <span className='text-ink-soft'>
-                          {fmt(v[metric])} {metric} · {pct(share, 0)} of clicks · <Delta cur={v[metric]} prev={pv[metric]} />
+                          {fmt(v[metric])} {ctaNoun} · {pct(share, 0)} of clicks · <Delta cur={v[metric]} prev={pv[metric]} />
                         </span>
                       </div>
                       <div className='h-2.5 rounded-full bg-panel-alt'>
@@ -1000,7 +1014,7 @@ export default function CheckoutFunnelPage() {
                   );
                 })}
                 <p className='pt-1 text-[11px] text-ink-muted'>
-                  A click is counted before the login gate; only {pct(rate(t.add_to_cart[metric], t.atc_click[metric]))} of ATC-click {metric} end with the item in cart.
+                  A click is counted before the login gate; only {pct(rate(t.add_to_cart[metric], t.atc_click[metric]))} of ATC-click {ctaNoun} end with the item in cart.
                 </p>
               </div>
             </Card>

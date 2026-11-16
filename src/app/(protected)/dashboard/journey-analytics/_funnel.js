@@ -89,6 +89,15 @@ const FIXES = {
   'add_payment_info>purchase': 'Pay Now does not end in an order — check gateway failures (Razorpay / PhonePe / Partial COD) and the success-page redirect.',
 };
 
+// What the funnel counts. `clicks` is the data field for every GA4 event count
+// (button clicks on CTA steps, events elsewhere); shown to people as "Events".
+export const METRIC_OPTIONS = [
+  { key: 'clicks', label: 'Events' },
+  { key: 'sessions', label: 'Sessions' },
+];
+export const DEFAULT_METRIC = 'clicks';
+export const metricNoun = (metric) => (metric === 'sessions' ? 'sessions' : 'events');
+
 export const fmt = (n) => (Number.isFinite(n) ? Math.round(n).toLocaleString('en-IN') : '—');
 export const pct = (r, digits = 1) => (Number.isFinite(r) ? `${(r * 100).toFixed(digits)}%` : '—');
 export const inr = (n) => (Number.isFinite(n) ? `₹${Math.round(n).toLocaleString('en-IN')}` : '—');
@@ -150,7 +159,7 @@ export function buildInsights(data, { metric, useShopify }) {
     out.push({
       tone: 'bad',
       title: `Biggest leak: ${from.label} → ${leak.r.label}`,
-      body: `${fmt(leak.r.dropped)} of ${fmt(from.value)} ${metric} (${pct(1 - leak.r.stepRate)}) stop here. ${FIXES[transitionKey(leak.r, leak.i, rows)] || ''}${
+      body: `${fmt(leak.r.dropped)} of ${fmt(from.value)} ${metricNoun(metric)} (${pct(1 - leak.r.stepRate)}) stop here. ${FIXES[transitionKey(leak.r, leak.i, rows)] || ''}${
         leak.r.key === 'add_to_cart' && junkDrops > 0
           ? ` Note: ${fmt(junkDrops)} of these drops (${pct(rate(junkDrops, leak.r.dropped), 0)}) come from the low-quality segments flagged below.`
           : ''}`,
@@ -201,7 +210,7 @@ export function buildInsights(data, { metric, useShopify }) {
     out.push({
       tone: 'bad',
       title: `${junk.length} segment${junk.length > 1 ? 's' : ''} click ATC but almost never add`,
-      body: `${junk.slice(0, 3).map((x) => `${x.row.key || '(not set)'} (${pct(x.add)} added)`).join(', ')} — ${fmt(clicks)} ATC-click ${metric} vs a ${pct(siteAdd)} site average. Likely accidental / bot-like clicks or a broken landing; they inflate the top of the funnel.`,
+      body: `${junk.slice(0, 3).map((x) => `${x.row.key || '(not set)'} (${pct(x.add)} added)`).join(', ')} — ${fmt(clicks)} ATC-click ${metricNoun(metric)} vs a ${pct(siteAdd)} site average. Likely accidental / bot-like clicks or a broken landing; they inflate the top of the funnel.`,
     });
   }
 
@@ -214,7 +223,7 @@ export function buildInsights(data, { metric, useShopify }) {
     out.push({
       tone: 'ok',
       title: `Best segment: ${strong.row.key || '(not set)'}`,
-      body: `${pct(strong.r)} of its ATC-click ${metric} reach checkout vs ${pct(rate(t.begin_checkout[metric], t.atc_click[metric]))} overall — worth more budget.`,
+      body: `${pct(strong.r)} of its ATC-click ${metricNoun(metric)} reach checkout vs ${pct(rate(t.begin_checkout[metric], t.atc_click[metric]))} overall — worth more budget.`,
     });
   }
 
