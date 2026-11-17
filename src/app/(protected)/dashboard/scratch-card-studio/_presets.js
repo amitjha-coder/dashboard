@@ -3,7 +3,7 @@
  *
  * Each template is a partial theme merged over the backend's default theme
  * (the Diwali card), so anything it leaves out keeps the default. Cover art
- * lives in the storefront at /scratch-themes/<key>-cover.svg (generated
+ * is on the Shopify CDN as scratch-theme-<key>-cover.svg (generated
  * line-art pattern + Lucira monogram). Everything a template sets is just a
  * starting value — every field stays editable afterwards.
  *
@@ -24,7 +24,23 @@ export function mergeDeep(base, src) {
   return out;
 }
 
-const cover = (key) => `/scratch-themes/${key}-cover.svg`;
+const CDN = 'https://cdn.shopify.com/s/files/1/0739/8516/3482/files';
+// Shopify Files cache-bust versions for each template cover.
+const COVER_VERSIONS = {
+  'akshaya-tritiya': 1794914202,
+  'black-friday': 1794914203,
+  christmas: 1794914203,
+  classic: 1794914202,
+  eid: 1794914203,
+  holi: 1794914203,
+  'independence-day': 1794914203,
+  'mothers-day': 1794914203,
+  'new-year': 1794914203,
+  rakhi: 1794914203,
+  valentines: 1794914203,
+  wedding: 1794914203,
+};
+const cover = (key) => `${CDN}/scratch-theme-${key}-cover.svg?v=${COVER_VERSIONS[key]}`;
 
 // ---- date helpers (local time) ----
 const at = (y, m, d) => new Date(y, m, d, 0, 0, 0, 0);

@@ -20,7 +20,7 @@ export function storefrontUrl() {
   return (process.env.NEXT_PUBLIC_STOREFRONT_URL || 'https://www.lucirajewelry.com').replace(/\/$/, '');
 }
 
-/** Template art lives on the storefront (/scratch-themes/…); resolve it for dashboard thumbnails. */
+/** Resolve storefront-relative paths (e.g. themes saved before template art moved to the Shopify CDN). */
 export function assetUrl(src) {
   if (!src) return '';
   return src.startsWith('/') ? `${storefrontUrl()}${src}` : src;

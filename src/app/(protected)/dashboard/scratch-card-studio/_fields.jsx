@@ -233,7 +233,7 @@ export function ImageField({ label, value, onChange, hint, aspect = 'aspect-squa
         </div>
         <div className="flex-1 min-w-0 space-y-2">
           <input className={`${inputCls} text-xs`} value={value || ''} placeholder="https://cdn.shopify.com/…" onChange={(e) => onChange(e.target.value.trim())} />
-          {value?.startsWith('/scratch-themes/') && <p className="text-[10px] text-ink-muted">Built-in template artwork — upload your own to replace it.</p>}
+          {/\/scratch-theme-[a-z-]+-cover\.svg/.test(value || '') && <p className="text-[10px] text-ink-muted">Built-in template artwork — upload your own to replace it.</p>}
           <div className="flex gap-2">
             <button
               type="button"
