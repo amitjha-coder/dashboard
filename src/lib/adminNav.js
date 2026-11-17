@@ -30,6 +30,8 @@ import {
   Calculator,
   Sparkles,
   Route,
+  Wand2,
+  Activity,
 } from 'lucide-react';
 
 /**
@@ -111,6 +113,26 @@ export const NAV_SECTIONS = [
             icon: Gift,
             href: '/dashboard/free-gift-tiers',
             description: 'Set cart-value thresholds that unlock free gifts at checkout.',
+          },
+        ],
+      },
+      {
+        title: 'Signup Scratch Card',
+        icon: Wand2,
+        blurb: 'The mobile signup popup — creatives, animations, rewards and results.',
+        children: [
+          {
+            title: 'Scratch Card Studio',
+            icon: Wand2,
+            href: '/dashboard/scratch-card-studio',
+            description: 'Change the festival theme, creatives, animations, copy, prizes and schedule of the mobile scratch card.',
+          },
+          {
+            title: 'Scratch Card Activity',
+            icon: Activity,
+            href: '/dashboard/scratch-card',
+            description: 'Signups, logins and views through the scratch-card popup, and the reward each user got.',
+            isTracking: true,
           },
         ],
       },
@@ -312,6 +334,8 @@ export const ROLE_HREFS = {
     '/dashboard/exhibition',
     '/dashboard/journey-analytics',
     '/dashboard/checkout-funnel', // old URL, redirects to journey-analytics
+    '/dashboard/scratch-card-studio',
+    '/dashboard/scratch-card',
   ],
   cro: [
     '/dashboard',
