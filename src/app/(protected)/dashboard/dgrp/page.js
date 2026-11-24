@@ -242,6 +242,8 @@ export default function DgrpAdminPage() {
             { id: 'active', label: 'Active' },
             { id: 'completed', label: 'Fully Paid' },
             { id: 'pre_closed', label: 'Pre-Closed' },
+            { id: 'dispatched', label: 'Dispatched' },
+            { id: 'delivered', label: 'Delivered' },
             { id: 'cancelled', label: 'Cancelled' },
           ].map((tab) => (
             <button
@@ -393,7 +395,7 @@ export default function DgrpAdminPage() {
                       <td className="py-4 px-4">
                         <Badge
                           variant={
-                            plan.financials?.status === 'completed'
+                            ['completed', 'dispatched', 'delivered'].includes(plan.financials?.status)
                               ? 'ok'
                               : plan.financials?.status === 'pre_closed'
                               ? 'secondary'
@@ -410,7 +412,11 @@ export default function DgrpAdminPage() {
                           {plan.financials?.status === 'pre_closed'
                             ? 'Pre-Closed'
                             : plan.financials?.status === 'completed'
-                            ? 'Completed'
+                            ? 'Fully Paid'
+                            : plan.financials?.status === 'dispatched'
+                            ? 'Dispatched'
+                            : plan.financials?.status === 'delivered'
+                            ? 'Delivered'
                             : plan.financials?.status === 'cancelled'
                             ? 'Cancelled'
                             : `${paidCount}/${totalCount} Paid`}
@@ -618,23 +624,32 @@ export default function DgrpAdminPage() {
                 <div className="flex flex-wrap gap-2">
                   {selectedPlan.financials?.status !== 'cancelled' ? (
                     <>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={updatingStatus}
-                        onClick={() => handleUpdateStatus(selectedPlan._id, 'dispatched')}
-                        className="text-xs font-bold cursor-pointer"
-                      >
-                        Mark Dispatched
-                      </Button>
-                      <Button
-                        size="sm"
-                        disabled={updatingStatus}
-                        onClick={() => handleUpdateStatus(selectedPlan._id, 'completed')}
-                        className="text-xs font-bold bg-[#5A413F] text-white hover:bg-[#463231] cursor-pointer"
-                      >
-                        Mark Delivered
-                      </Button>
+                      {/* Order: fully paid -> dispatched -> delivered (the backend enforces the same) */}
+                      {['completed', 'pre_closed'].includes(selectedPlan.financials?.status) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={updatingStatus}
+                          onClick={() => handleUpdateStatus(selectedPlan._id, 'dispatched')}
+                          className="text-xs font-bold cursor-pointer"
+                        >
+                          Mark Dispatched
+                        </Button>
+                      )}
+                      {selectedPlan.financials?.status === 'dispatched' && (
+                        <Button
+                          size="sm"
+                          disabled={updatingStatus}
+                          onClick={() => handleUpdateStatus(selectedPlan._id, 'delivered')}
+                          className="text-xs font-bold bg-[#5A413F] text-white hover:bg-[#463231] cursor-pointer"
+                        >
+                          Mark Delivered
+                        </Button>
+                      )}
+                      {selectedPlan.financials?.status === 'active' && (
+                        <span className="text-xs text-zinc-500 self-center">Dispatch is available once the plan is fully paid.</span>
+                      )}
+                      {['active', 'completed', 'pre_closed'].includes(selectedPlan.financials?.status) && (
                       <Button
                         size="sm"
                         variant="destructive"
@@ -648,6 +663,7 @@ export default function DgrpAdminPage() {
                       >
                         Cancel Plan
                       </Button>
+                      )}
                     </>
                   ) : (
                     <Badge variant="destructive" className="bg-red-50 text-red-700 border border-red-200 uppercase font-bold text-xs py-1.5 px-3">
