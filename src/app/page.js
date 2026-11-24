@@ -14,6 +14,7 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Lock, User } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { backendLogin, saveAdminToken, clearAdminToken } from '../lib/adminSession';
 
 export default function LoginPage() {
   const [isOpen, setIsOpen] = useState(false);
@@ -29,10 +30,26 @@ export default function LoginPage() {
     }
   }, [router]);
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
 
+    // 1) Backend login (new passwords from the backend's DASHBOARD_USERS). Its token is what
+    //    backend admin routes such as Lock & Key (DGRP) require.
+    const session = await backendLogin(username.trim(), password);
+    if (session) {
+      saveAdminToken(session.token, session.expires_at);
+      localStorage.setItem('lucira_admin_auth', 'true');
+      localStorage.setItem('lucira_admin_role', session.role);
+      toast.success(`Access Granted (${session.role})`);
+      setLoading(false);
+      router.push('/dashboard');
+      return;
+    }
+
+    // 2) Legacy browser-only login: opens the other dashboard pages, but gives no backend token,
+    //    so pages that need one (Lock & Key) ask for a sign-in with the new password.
+    clearAdminToken();
     const users = {
       admin: { password: 'admin@1985', role: 'admin' },
       marketing: { password: 'marketing@1985', role: 'marketing' },

@@ -7,6 +7,7 @@ import { LogOut, ChevronRight, ChevronDown, ChevronsLeft, Search, X } from 'luci
 import { cn } from '../../lib/utils';
 import { useAdminTheme } from './AdminThemeProvider';
 import { NAV_SECTIONS, ROLE_LABELS, filterSectionsForRole } from '../../lib/adminNav';
+import { clearAdminToken } from '../../lib/adminSession';
 
 /* ------------------------------------------------------------------ *
  * Theme tokens — luxury dark palette tailored for fine jewelry CRM
@@ -161,6 +162,7 @@ export default function AdminSidebar() {
   const handleLogout = () => {
     localStorage.removeItem('lucira_admin_auth');
     localStorage.removeItem('lucira_admin_role');
+    clearAdminToken();
     router.push('/');
   };
 

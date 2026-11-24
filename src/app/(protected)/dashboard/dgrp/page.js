@@ -26,6 +26,19 @@ import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
 import { Dialog, DialogContent, DialogTitle } from '../../../../components/ui/dialog';
 import { toast } from 'react-toastify';
+import { useRouter } from 'next/navigation';
+import { BACKEND_URL, adminAuthHeaders, clearAdminToken } from '../../../../lib/adminSession';
+
+const AUTH_MESSAGE = 'Lock & Key data needs a sign-in with your new dashboard password. Sign out and sign in again.';
+
+// 401/403 from the backend's admin token check -> message to show, else ''.
+async function authErrorFrom(res) {
+  if (res.status !== 401 && res.status !== 403 && res.status !== 503) return '';
+  if (res.status === 403) return 'Your dashboard role cannot view Lock & Key plans.';
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 503) return body?.error === 'Admin API is not configured' ? 'Lock & Key admin login is not set up on the backend yet.' : '';
+  return AUTH_MESSAGE;
+}
 
 function fmtPrice(val) {
   if (val === null || val === undefined) return '0';
@@ -51,27 +64,53 @@ export default function DgrpAdminPage() {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
-  const baseUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8080';
+  const baseUrl = BACKEND_URL;
+  const router = useRouter();
+  const [authError, setAuthError] = useState('');
+
+  const signOutAndBack = () => {
+    clearAdminToken();
+    localStorage.removeItem('lucira_admin_auth');
+    localStorage.removeItem('lucira_admin_role');
+    router.push('/');
+  };
 
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
       const [statsRes, plansRes] = await Promise.all([
-        fetch(`${baseUrl}/api/dgrp/admin/stats`),
-        fetch(`${baseUrl}/api/dgrp/admin/plans?status=${statusFilter}&search=${encodeURIComponent(search)}&limit=100`)
+        fetch(`${baseUrl}/api/dgrp/admin/stats`, { headers: adminAuthHeaders() }),
+        fetch(`${baseUrl}/api/dgrp/admin/plans?status=${statusFilter}&search=${encodeURIComponent(search)}&limit=100`, { headers: adminAuthHeaders() })
       ]);
 
-      if (statsRes.ok) {
-        const statsData = await statsRes.json();
-        setStats(statsData);
+      const authMsg = (await authErrorFrom(statsRes)) || (await authErrorFrom(plansRes));
+      if (authMsg) {
+        setAuthError(authMsg);
+        return;
       }
 
-      if (plansRes.ok) {
-        const plansData = await plansRes.json();
-        setPlans(plansData.plans || []);
+      // Any other failure (e.g. 404 when the backend has no Lock & Key routes) must not look like
+      // "no plans": show which backend failed and how.
+      const failed = [statsRes, plansRes].find((r) => !r.ok);
+      if (failed) {
+        setStats(null);
+        setPlans([]);
+        setAuthError(
+          failed.status === 404
+            ? `The backend at ${baseUrl} has no Lock & Key routes (404). It may be running an older build without DGRP, or the dashboard is pointing at the wrong backend.`
+            : `Could not load Lock & Key data from ${baseUrl} (HTTP ${failed.status}).`
+        );
+        return;
       }
+      setAuthError('');
+
+      const statsData = await statsRes.json();
+      setStats(statsData);
+      const plansData = await plansRes.json();
+      setPlans(plansData.plans || []);
     } catch (err) {
       console.error('Failed to load DGRP admin data:', err);
+      setAuthError(`Could not reach the backend at ${baseUrl}. Check that it is running and reachable.`);
       toast.error('Failed to load DGRP data');
     } finally {
       setLoading(false);
@@ -88,16 +127,24 @@ export default function DgrpAdminPage() {
       setUpdatingStatus(true);
       const res = await fetch(`${baseUrl}/api/dgrp/admin/plans/${planId}/status`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ status: newStatus })
       });
+
+      const authMsg = await authErrorFrom(res);
+      if (authMsg) {
+        setAuthError(authMsg);
+        throw new Error(authMsg);
+      }
 
       if (res.ok) {
         toast.success(`Plan marked as ${newStatus}`);
         setIsDetailModalOpen(false);
         fetchData();
       } else {
-        throw new Error('Failed to update status');
+        // Show the backend's reason, e.g. "Cannot mark this plan dispatched: the plan still has unpaid installments"
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.error || 'Failed to update status');
       }
     } catch (err) {
       toast.error(err.message || 'Status update failed');
@@ -129,6 +176,17 @@ export default function DgrpAdminPage() {
           Refresh
         </Button>
       </div>
+
+      {authError && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>{authError}</span>
+          {authError === AUTH_MESSAGE && (
+            <Button onClick={signOutAndBack} variant="outline" className="self-start sm:self-auto cursor-pointer">
+              Sign out
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* KPI Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-4">
