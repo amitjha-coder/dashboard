@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Wand2, Save, Loader2, Plus, Copy, Trash2, Star, CalendarClock, Power, History, Gift, Palette,
-  Sparkles, Type, Clock, Undo2, AlertTriangle, CheckCircle2, Layers, MousePointerClick, LayoutTemplate,
+  Sparkles, Type, Clock, Undo2, AlertTriangle, CheckCircle2, Layers, MousePointerClick, LayoutTemplate, Smartphone, Monitor,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import PageHeader, { StatusPill } from '@/components/common/PageHeader';
-import { buildThemeFromPreset, applyPresetToTheme } from './_presets';
+import { buildThemeFromPreset, applyPresetToTheme, mergeDeep } from './_presets';
 import { Card, ColorField, ColorList, Field, ImageField, Segmented, Slider, TextField, Toggle, inputCls } from './_fields';
 import PhonePreview, { assetUrl } from './_preview';
 import TemplateGallery from './_gallery';
@@ -34,6 +34,25 @@ const ENTRANCES = [
   { value: 'drop', label: 'Drop in' },
   { value: 'flip', label: '3D flip' },
 ];
+
+// Mirrors DEFAULT_DESKTOP in lucira-backend/lib/scratchCardConfig.js (used
+// until a backend with desktop support has filled config.desktop in).
+const DEFAULT_DESKTOP = {
+  enabled: false,
+  width: 730,
+  delaySeconds: 15,
+  pdpDelaySeconds: 10,
+  frequency: 'session',
+};
+
+// "Use recommended layout": the Figma desktop layout every theme starts from.
+const RECOMMENDED_DESKTOP_WIDTH = 730;
+const RECOMMENDED_DESKTOP_BADGE = { widthPct: 57, deskAlign: 'center', deskSpaceTop: 0, deskSpaceBottom: 0 };
+
+// Mirrors DEFAULT_DESKTOP_OVERRIDES in lucira-backend/lib/scratchCardConfig.js:
+// theme.desktop for a theme that has no desktop styling yet.
+const DESKTOP_OVERRIDE_DEFAULTS = { backdrop: { opacity: 60 }, badge: { widthPct: 57 } };
+const STYLE_SECTIONS = { badge: 'Badge', cover: 'Scratch cover', ticket: 'Reward ticket', backdrop: 'Backdrop', sheet: 'Buttons', effects: 'Animations', scratch: 'Scratch feel', copy: 'Copy' };
 
 const COPY_GROUPS = [
   {
@@ -192,6 +211,11 @@ export default function ScratchCardStudioPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [tab, setTab] = useState('themes');
   const [themeTab, setThemeTab] = useState('creatives');
+  // Which device the theme editor styles. Desktop edits go to theme.desktop
+  // (overrides); anything not overridden follows the mobile design.
+  const [editDevice, setEditDevice] = useState('mobile');
+  // Last desktop fit report from the live preview (badge + form column vs card).
+  const [deskMetrics, setDeskMetrics] = useState(null);
   const [history, setHistory] = useState([]);
   const [note, setNote] = useState('');
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -261,7 +285,29 @@ export default function ScratchCardStudioPage() {
   const updateTheme = (path, value) => {
     setDraft((d) => ({ ...d, themes: d.themes.map((t) => (t.id === theme.id ? setIn(t, path, value) : t)) }));
   };
-  const bind = (path) => ({ value: getIn(theme, path), onChange: (v) => updateTheme(path, v) });
+  const editingDesktop = editDevice === 'desktop';
+  const desktopOv = theme ? theme.desktop ?? DESKTOP_OVERRIDE_DEFAULTS : {};
+  // What the selected device shows: the theme, or the theme with its desktop overrides on top.
+  const view = theme && editingDesktop ? mergeDeep(theme, desktopOv) : theme;
+  const isOverridden = (section) => !!desktopOv[section] && Object.keys(desktopOv[section]).length > 0;
+  const updateStyle = (path, value) => {
+    if (!editingDesktop) return updateTheme(path, value);
+    setDraft((d) => ({
+      ...d,
+      themes: d.themes.map((t) => (t.id === theme.id ? { ...t, desktop: setIn(t.desktop ?? clone(DESKTOP_OVERRIDE_DEFAULTS), path, value) } : t)),
+    }));
+  };
+  const revertToMobile = (section) => {
+    setDraft((d) => ({
+      ...d,
+      themes: d.themes.map((t) => {
+        if (t.id !== theme.id) return t;
+        const { [section]: _drop, ...rest } = t.desktop ?? clone(DESKTOP_OVERRIDE_DEFAULTS);
+        return { ...t, desktop: rest };
+      }),
+    }));
+  };
+  const bind = (path) => ({ value: getIn(view, path), onChange: (v) => updateStyle(path, v) });
 
   const addFromPreset = (preset, withDates = false) => {
     const t = buildThemeFromPreset(defaults, preset, draft.themes.map((x) => x.id), { withDates });
@@ -308,10 +354,25 @@ export default function ScratchCardStudioPage() {
   };
 
   const resetSection = (section) => {
-    if (!defaults) return;
+    if (!defaults?.[section]) return;
     if (!confirm(`Reset ${section} to the original Diwali defaults?`)) return;
     updateTheme(section, clone(defaults[section]));
   };
+
+  // Card header action: Reset (mobile), or Use mobile / "Same as mobile" (desktop).
+  const sectionAction = (section, label = 'Reset') =>
+    editingDesktop ? (
+      isOverridden(section) ? (
+        <span className="inline-flex items-center gap-2">
+          <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">Desktop only</span>
+          <ResetBtn onClick={() => revertToMobile(section)} label="Use mobile" />
+        </span>
+      ) : (
+        <span className="text-[11px] font-semibold text-ink-muted">Same as mobile</span>
+      )
+    ) : (
+      <ResetBtn onClick={() => resetSection(section)} label={label} />
+    );
 
   const updatePrize = (i, key, value) =>
     setDraft((d) => ({ ...d, rewards: { ...d.rewards, prizes: d.rewards.prizes.map((p, j) => (j === i ? { ...p, [key]: value } : p)) } }));
@@ -409,6 +470,27 @@ export default function ScratchCardStudioPage() {
     { key: 'copy', label: 'Copy', icon: Type },
     { key: 'schedule', label: 'Schedule', icon: CalendarClock },
   ];
+  const desk = { ...DEFAULT_DESKTOP, ...(draft.desktop || {}) };
+  const setDesk = (key, value) => setDraft((d) => ({ ...d, desktop: { ...DEFAULT_DESKTOP, ...(d.desktop || {}), [key]: value } }));
+  // Popup width back to 730px and every theme's desktop badge size/position to
+  // the recommended values. Images, colours and copy are untouched; unsaved,
+  // so Discard undoes it.
+  const applyRecommendedDesktop = () => {
+    if (!confirm('Apply the recommended desktop layout? Popup width goes to 730px and every theme\'s desktop badge size and position are reset. Images, colours and copy stay. Not saved until you click Save.')) return;
+    setDraft((d) => ({
+      ...d,
+      desktop: { ...DEFAULT_DESKTOP, ...(d.desktop || {}), width: RECOMMENDED_DESKTOP_WIDTH },
+      themes: d.themes.map((t) => {
+        const ov = t.desktop ?? clone(DESKTOP_OVERRIDE_DEFAULTS);
+        return { ...t, desktop: { ...ov, badge: { ...(ov.badge || {}), ...RECOMMENDED_DESKTOP_BADGE } } };
+      }),
+    }));
+    toast.info('Recommended desktop layout applied. Adjust from here, then save.');
+  };
+  let savedDesktopEnabled = false;
+  try {
+    savedDesktopEnabled = JSON.parse(savedJson)?.desktop?.enabled === true;
+  } catch {}
   const totalChance = draft.rewards.prizes.filter((p) => p.enabled !== false).reduce((s, p) => s + (Number(p.chance) || 0), 0);
 
   return (
@@ -416,7 +498,7 @@ export default function ScratchCardStudioPage() {
       <PageHeader
         icon={Wand2}
         title="Scratch Card Studio"
-        subtitle="Design the mobile signup scratch card: festival creatives, animations, copy, rewards and schedule — no deploy needed."
+        subtitle="Design the signup scratch card for mobile and desktop: festival creatives, animations, copy, rewards and schedule — no deploy needed."
         actions={
           <>
             {draft.enabled ? (
@@ -584,6 +666,41 @@ export default function ScratchCardStudioPage() {
                 }
                 description={`id: ${theme.id} · The default theme shows whenever no scheduled theme is live.`}
               >
+                {themeTab !== 'schedule' && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Styling for</span>
+                    <div className="flex rounded-full bg-field p-0.5">
+                      {[
+                        { value: 'mobile', label: 'Mobile', icon: Smartphone },
+                        { value: 'desktop', label: 'Desktop', icon: Monitor },
+                      ].map(({ value, label, icon: Icon }) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => setEditDevice(value)}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+                            editDevice === value ? 'bg-[#5A413F] text-white' : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          <Icon size={13} /> {label}
+                        </button>
+                      ))}
+                    </div>
+                    {editingDesktop && (
+                      <span className="text-[11px] text-ink-muted">
+                        {Object.keys(STYLE_SECTIONS).filter(isOverridden).length
+                          ? `Desktop changes: ${Object.keys(STYLE_SECTIONS).filter(isOverridden).map((k) => STYLE_SECTIONS[k]).join(', ')}`
+                          : 'Desktop currently matches mobile'}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {editingDesktop && themeTab !== 'schedule' && <DesktopFit metrics={deskMetrics} onRecommended={applyRecommendedDesktop} />}
+                {editingDesktop && themeTab !== 'schedule' && (
+                  <p className="rounded-[8px] border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
+                    Editing the desktop popup. Fields show the mobile value until you change them here; changed sections are marked &ldquo;Desktop only&rdquo; and &ldquo;Use mobile&rdquo; undoes them. Name and schedule are shared.
+                  </p>
+                )}
                 <div className="flex gap-1 overflow-x-auto rounded-[10px] bg-field p-1">
                   {themeTabs.map(({ key, label, icon: Icon }) => (
                     <button
@@ -602,7 +719,7 @@ export default function ScratchCardStudioPage() {
 
               {themeTab === 'creatives' && (
                 <div className="grid gap-6 lg:grid-cols-2">
-                  <Card title="Badge above the card" description="The festival heading (e.g. “Happy Diwali”). Use an image, or a text badge if there's no creative yet." right={<ResetBtn onClick={() => resetSection('badge')} />}>
+                  <Card title="Badge above the card" description="The festival heading (e.g. “Happy Diwali”). Use an image, or a text badge if there's no creative yet." right={sectionAction('badge')}>
                     <Segmented
                       label="Badge type"
                       {...bind('badge.mode')}
@@ -612,13 +729,13 @@ export default function ScratchCardStudioPage() {
                         { value: 'none', label: 'None' },
                       ]}
                     />
-                    {theme.badge.mode === 'image' && (
+                    {view.badge.mode === 'image' && (
                       <>
                         <ImageField label="Badge image" hint="Transparent PNG/WebP, ~700px wide. Aspect ratio is detected automatically." checker {...bind('badge.image')} />
                         <TextField label="Alt text" {...bind('badge.alt')} />
                       </>
                     )}
-                    {theme.badge.mode === 'text' && (
+                    {view.badge.mode === 'text' && (
                       <>
                         <div className="grid grid-cols-2 gap-3">
                           <TextField label="Title" maxLength={40} {...bind('badge.text')} />
@@ -651,15 +768,33 @@ export default function ScratchCardStudioPage() {
                         </div>
                       </>
                     )}
-                    {theme.badge.mode !== 'none' && (
+                    {view.badge.mode !== 'none' && (
                       <div className="grid grid-cols-2 gap-3">
-                        <Slider label="Width" min={30} max={100} suffix="%" {...bind('badge.widthPct')} />
-                        <Slider label="Overlap card" min={0} max={50} suffix="%" {...bind('badge.overlapPct')} />
+                        <Slider label="Width" min={30} max={100} suffix="%" hint={editingDesktop ? 'Of the form column' : undefined} {...bind('badge.widthPct')} />
+                        {!editingDesktop && <Slider label="Overlap card" min={0} max={50} suffix="%" {...bind('badge.overlapPct')} />}
                       </div>
+                    )}
+                    {editingDesktop && view.badge.mode !== 'none' && (
+                      <>
+                        <Segmented
+                          label="Position above the form"
+                          {...bind('badge.deskAlign')}
+                          options={[
+                            { value: 'top', label: 'Top' },
+                            { value: 'center', label: 'Centre' },
+                            { value: 'bottom', label: 'Bottom' },
+                          ]}
+                        />
+                        <div className="grid grid-cols-2 gap-3">
+                          <Slider label="Space above" min={0} max={80} suffix="px" hint="From the top of the popup" {...bind('badge.deskSpaceTop')} />
+                          <Slider label="Space below" min={0} max={80} suffix="px" hint="Before the heading" {...bind('badge.deskSpaceBottom')} />
+                        </div>
+                        <p className="text-[11px] text-ink-muted">The badge shrinks if the spacing leaves it less room.</p>
+                      </>
                     )}
                   </Card>
 
-                  <Card title="Scratch cover" description="What the shopper scratches off. Square image; it's cropped to fill the card." right={<ResetBtn onClick={() => resetSection('cover')} />}>
+                  <Card title="Scratch cover" description="What the shopper scratches off. Square image; it's cropped to fill the card." right={sectionAction('cover')}>
                     <ImageField label="Cover image" hint="Square, ~600×600. Leave empty for a solid colour." {...bind('cover.image')} />
                     <div className="grid grid-cols-2 gap-3">
                       <ColorField label="Fill colour" hint="Shows while the image loads / if none" {...bind('cover.fillColor')} />
@@ -671,9 +806,9 @@ export default function ScratchCardStudioPage() {
                     </div>
                   </Card>
 
-                  <Card title="Reward ticket" description="Revealed under the scratch layer." right={<ResetBtn onClick={() => resetSection('ticket')} />}>
+                  <Card title="Reward ticket" description="Revealed under the scratch layer." right={sectionAction('ticket')}>
                     <ImageField label="Logo" aspect="aspect-[2/1]" {...bind('ticket.logo')} />
-                    <Toggle label="Show logo in white" hint="Turns a dark logo white on the top half" checked={theme.ticket.logoWhite} onChange={(v) => updateTheme('ticket.logoWhite', v)} />
+                    <Toggle label="Show logo in white" hint="Turns a dark logo white on the top half" checked={view.ticket.logoWhite} onChange={(v) => updateStyle('ticket.logoWhite', v)} />
                     <div className="grid grid-cols-2 gap-3">
                       <ColorField label="Top half" {...bind('ticket.topColor')} />
                       <ColorField label="Bottom half" {...bind('ticket.bottomColor')} />
@@ -684,12 +819,12 @@ export default function ScratchCardStudioPage() {
                   </Card>
 
                   <div className="space-y-6">
-                    <Card title="Backdrop" description="The dimmed layer behind the card." right={<ResetBtn onClick={() => resetSection('backdrop')} />}>
+                    <Card title="Backdrop" description={editingDesktop ? 'The layer over the page behind the desktop popup.' : 'The dimmed layer behind the card.'} right={sectionAction('backdrop')}>
                       <ColorField label="Colour" {...bind('backdrop.color')} />
                       <Slider label="Darkness" min={0} max={100} suffix="%" {...bind('backdrop.opacity')} />
                       <ImageField label="Background image (optional)" hint="Full-screen festive art, tinted by the colour above." aspect="aspect-[9/16]" {...bind('backdrop.image')} />
                     </Card>
-                    <Card title="Bottom sheet buttons" right={<ResetBtn onClick={() => resetSection('sheet')} />}>
+                    <Card title={editingDesktop ? 'Buttons' : 'Bottom sheet buttons'} right={sectionAction('sheet')}>
                       <div className="grid grid-cols-2 gap-3">
                         <ColorField label="Button colour" {...bind('sheet.primaryColor')} />
                         <ColorField label="Button text" {...bind('sheet.primaryTextColor')} />
@@ -702,11 +837,11 @@ export default function ScratchCardStudioPage() {
 
               {themeTab === 'effects' && (
                 <div className="grid gap-6 lg:grid-cols-2">
-                  <Card title="Ambient animation" description="Plays around the card until it's revealed (paused while typing)." right={<ResetBtn onClick={() => resetSection('effects')} label="Reset all" />}>
+                  <Card title="Ambient animation" description="Plays around the card until it's revealed (paused while typing)." right={sectionAction('effects', 'Reset all')}>
                     <Segmented label="Effect" {...bind('effects.ambient.type')} options={AMBIENT} />
-                    {theme.effects.ambient.type !== 'none' && (
+                    {view.effects.ambient.type !== 'none' && (
                       <>
-                        <ColorList label="Colours" {...colorListBind(theme, updateTheme, 'effects.ambient.colors')} />
+                        <ColorList label="Colours" {...colorListBind(view, updateStyle, 'effects.ambient.colors')} />
                         <Slider label="Density" min={1} max={12} {...bind('effects.ambient.density')} />
                         <Slider label="Speed" min={0.5} max={2} step={0.1} suffix="×" {...bind('effects.ambient.speed')} />
                       </>
@@ -714,10 +849,15 @@ export default function ScratchCardStudioPage() {
                   </Card>
                   <Card title="Card entrance & idle">
                     <Segmented label="Entrance" {...bind('effects.entrance')} options={ENTRANCES} />
-                    <Toggle label="Floating card" hint="Gentle bob while waiting for verification" checked={theme.effects.float.enabled} onChange={(v) => updateTheme('effects.float.enabled', v)} />
-                    <Toggle label="Shimmer sweep" hint="Light sweep across the cover before scratching" checked={theme.effects.shimmer.enabled} onChange={(v) => updateTheme('effects.shimmer.enabled', v)} />
-                    <Toggle label="Glow behind card" checked={theme.effects.glow.enabled} onChange={(v) => updateTheme('effects.glow.enabled', v)} />
-                    {theme.effects.glow.enabled && (
+                    {!editingDesktop && (
+                      <Toggle label="Floating card" hint="Gentle bob while waiting for verification" checked={view.effects.float.enabled} onChange={(v) => updateStyle('effects.float.enabled', v)} />
+                    )}
+                    <Toggle label="Shimmer sweep" hint="Light sweep across the cover before scratching" checked={view.effects.shimmer.enabled} onChange={(v) => updateStyle('effects.shimmer.enabled', v)} />
+                    {editingDesktop && <p className="text-[11px] text-ink-muted">Floating card and glow are mobile only: the desktop card sits flat in its white frame.</p>}
+                    {!editingDesktop && (
+                      <Toggle label="Glow behind card" checked={view.effects.glow.enabled} onChange={(v) => updateStyle('effects.glow.enabled', v)} />
+                    )}
+                    {!editingDesktop && view.effects.glow.enabled && (
                       <div className="grid grid-cols-2 gap-3">
                         <ColorField label="Glow colour" {...bind('effects.glow.color')} />
                         <Slider label="Intensity" min={0} max={2} step={0.1} suffix="×" {...bind('effects.glow.intensity')} />
@@ -725,24 +865,26 @@ export default function ScratchCardStudioPage() {
                     )}
                   </Card>
                   <Card title="Reveal celebration">
-                    <Toggle label="Confetti burst on reveal" checked={theme.effects.confetti.enabled} onChange={(v) => updateTheme('effects.confetti.enabled', v)} />
-                    {theme.effects.confetti.enabled && (
+                    <Toggle label="Confetti burst on reveal" checked={view.effects.confetti.enabled} onChange={(v) => updateStyle('effects.confetti.enabled', v)} />
+                    {view.effects.confetti.enabled && (
                       <>
-                        <ColorList label="Confetti colours" {...colorListBind(theme, updateTheme, 'effects.confetti.colors')} />
+                        <ColorList label="Confetti colours" {...colorListBind(view, updateStyle, 'effects.confetti.colors')} />
                         <Slider label="Pieces" min={10} max={120} {...bind('effects.confetti.count')} />
                       </>
                     )}
                   </Card>
                   <Card title="While scratching">
-                    <Toggle label="Sparkle dust under the finger" checked={theme.effects.sparks.enabled} onChange={(v) => updateTheme('effects.sparks.enabled', v)} />
-                    {theme.effects.sparks.enabled && <ColorList label="Dust colours" {...colorListBind(theme, updateTheme, 'effects.sparks.colors')} />}
-                    <Toggle label="Haptic feedback" hint="Vibration ticks on Android while scratching" checked={theme.effects.haptics.enabled} onChange={(v) => updateTheme('effects.haptics.enabled', v)} />
+                    <Toggle label="Sparkle dust under the finger" checked={view.effects.sparks.enabled} onChange={(v) => updateStyle('effects.sparks.enabled', v)} />
+                    {view.effects.sparks.enabled && <ColorList label="Dust colours" {...colorListBind(view, updateStyle, 'effects.sparks.colors')} />}
+                    {!editingDesktop && (
+                      <Toggle label="Haptic feedback" hint="Vibration ticks on Android while scratching" checked={view.effects.haptics.enabled} onChange={(v) => updateStyle('effects.haptics.enabled', v)} />
+                    )}
                   </Card>
                 </div>
               )}
 
               {themeTab === 'scratch' && (
-                <Card title="Scratch behaviour" right={<ResetBtn onClick={() => resetSection('scratch')} />}>
+                <Card title="Scratch behaviour" right={sectionAction('scratch')}>
                   <div className="grid gap-4 md:grid-cols-3">
                     <Slider label="Brush size" min={10} max={40} suffix="px" hint="Bigger = faster reveal" {...bind('scratch.brushSize')} />
                     <Slider label="Auto-reveal at" min={20} max={90} suffix="%" hint="Share of the card scratched" {...bind('scratch.threshold')} />
@@ -766,7 +908,7 @@ export default function ScratchCardStudioPage() {
                     </Card>
                   ))}
                   <div className="lg:col-span-2 flex justify-end">
-                    <ResetBtn onClick={() => resetSection('copy')} label="Reset all copy" />
+                    {sectionAction('copy', 'Reset all copy')}
                   </div>
                 </div>
               )}
@@ -874,7 +1016,7 @@ export default function ScratchCardStudioPage() {
                   </button>
                 </div>
                 <p className="text-[11px] text-ink-muted">
-                  Customers who already won a prize keep it even if you remove it here. Prizes apply to the scratch card only (the desktop spin wheel keeps its own table).
+                  Customers who already won a prize keep it even if you remove it here. Prizes apply to the scratch card on mobile and desktop (the spin wheel keeps its own table).
                 </p>
               </Card>
               <Card title="Reward window">
@@ -893,12 +1035,12 @@ export default function ScratchCardStudioPage() {
                   onChange={(v) => setDraft((d) => ({ ...d, enabled: v }))}
                 />
               </Card>
-              <Card title="When the popup opens" description="Mobile auto-popup timing. Desktop timing is unchanged.">
+              <Card title="When the popup opens (mobile)" description="Mobile auto-popup timing. Desktop timing is set in the card below.">
                 <div className="grid gap-4 md:grid-cols-2">
                   <Slider label="Delay on most pages" min={0} max={60} suffix="s" value={draft.trigger.delaySeconds} onChange={(v) => setDraft((d) => ({ ...d, trigger: { ...d.trigger, delaySeconds: v } }))} />
                   <Slider label="Delay on product pages" min={0} max={60} suffix="s" value={draft.trigger.pdpDelaySeconds} onChange={(v) => setDraft((d) => ({ ...d, trigger: { ...d.trigger, pdpDelaySeconds: v } }))} />
                 </div>
-                <Field label="Never auto-open on these paths" hint="One per line, e.g. /collections/gold-coins — also covers everything under it. Account, login and policy pages are always excluded.">
+                <Field label="Never auto-open on these paths" hint="Mobile and desktop scratch card. One per line, e.g. /collections/gold-coins — also covers everything under it. Account, login and policy pages are always excluded.">
                   <textarea
                     className={`${inputCls} h-auto min-h-[96px] py-2 font-mono text-xs`}
                     value={(draft.trigger.excludedPaths || []).join('\n')}
@@ -911,6 +1053,50 @@ export default function ScratchCardStudioPage() {
                     onBlur={() => setDraft((d) => ({ ...d, trigger: { ...d.trigger, excludedPaths: (d.trigger.excludedPaths || []).filter((x) => x.startsWith('/')) } }))}
                   />
                 </Field>
+              </Card>
+              <Card
+                title="Scratch card on desktop"
+                description="Shows the scratch card on desktop as one horizontal popup: the card on the left, the badge and form on the right. When off, desktop visitors keep the spin wheel."
+              >
+                <Toggle
+                  label={desk.enabled ? 'Desktop scratch card is live' : 'Desktop scratch card is off — spin wheel shows'}
+                  checked={desk.enabled}
+                  onChange={(v) => setDesk('enabled', v)}
+                />
+                {!draft.enabled && desk.enabled && (
+                  <p className="text-[11px] text-amber-700">The mobile master switch above is off; desktop follows its own switch and will still show the scratch card.</p>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-field px-3 py-2">
+                  <span className="text-[11px] text-ink-muted">
+                    Recommended: 730px popup, badge 57% of the form column, centred, no extra spacing (matches the Figma design).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={applyRecommendedDesktop}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#5A413F] px-3 py-1 text-xs font-semibold text-white hover:bg-[#463230]"
+                  >
+                    <Wand2 size={12} /> Use recommended layout
+                  </button>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Slider label="Delay on most pages" min={0} max={60} suffix="s" value={desk.delaySeconds} onChange={(v) => setDesk('delaySeconds', v)} />
+                  <Slider label="Delay on product pages" min={0} max={60} suffix="s" value={desk.pdpDelaySeconds} onChange={(v) => setDesk('pdpDelaySeconds', v)} />
+                </div>
+                <Segmented
+                  label="How often it auto-opens"
+                  value={desk.frequency}
+                  onChange={(v) => setDesk('frequency', v)}
+                  options={[
+                    { value: 'session', label: 'Once per session' },
+                    { value: 'day', label: 'Once a day' },
+                    { value: 'week', label: 'Once a week' },
+                  ]}
+                />
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Slider label="Popup width" min={560} max={900} step={10} suffix="px" hint="Card left + form right; shrinks on small windows" value={desk.width} onChange={(v) => setDesk('width', v)} />
+                </div>
+                {editingDesktop && <DesktopFit metrics={deskMetrics} onRecommended={applyRecommendedDesktop} />}
+                <p className="text-[11px] text-ink-muted">Desktop styling (badge, cover, colours, backdrop, copy…) is per theme: Themes &amp; creatives → Styling for → Desktop.</p>
               </Card>
             </>
           )}
@@ -956,7 +1142,16 @@ export default function ScratchCardStudioPage() {
 
         {/* Live preview */}
         <aside className="xl:sticky xl:top-6 h-fit">
-          <PhonePreview theme={theme} prizes={draft.rewards.prizes} savedThemeIds={savedThemeIds} />
+          <PhonePreview
+            theme={theme}
+            prizes={draft.rewards.prizes}
+            desktop={desk}
+            savedThemeIds={savedThemeIds}
+            savedDesktopEnabled={savedDesktopEnabled}
+            device={editDevice}
+            onDeviceChange={setEditDevice}
+            onMetrics={(m) => setDeskMetrics(m.layout === 'desktop' ? m : null)}
+          />
           {tab !== 'themes' && <p className="mt-2 text-center text-[11px] text-ink-muted">Previewing “{theme.name}”</p>}
         </aside>
       </div>
@@ -964,8 +1159,59 @@ export default function ScratchCardStudioPage() {
   );
 }
 
-function colorListBind(theme, updateTheme, path) {
-  return { colors: getIn(theme, path) || [], onChange: (v) => updateTheme(path, v) };
+const STEP_NAMES = { phone: 'Mobile number', otp: 'OTP', existing: 'Already won', details: 'Details', verified: 'Scratch', won: 'Won' };
+
+/** Desktop preview fit: does badge + form fit next to the card at these settings? */
+function DesktopFit({ metrics, onRecommended }) {
+  if (!metrics) return null;
+  const stepName = STEP_NAMES[metrics.step] || metrics.step;
+  const shrink = Math.max(0, (metrics.badgeWanted || 0) - (metrics.badgeShown || 0));
+  const fixHint = (
+    <>
+      To show it full size: widen the popup (Visibility &amp; trigger → Popup width), lower the badge Width or its spacing, or shorten the
+      heading and subheading.
+      {onRecommended && (
+        <>
+          {' '}
+          <button type="button" onClick={onRecommended} className="font-bold underline">
+            Use recommended layout
+          </button>
+        </>
+      )}
+    </>
+  );
+  if (metrics.overflow > 2) {
+    return (
+      <div className="flex items-start gap-2 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+        <span>
+          Desktop, {stepName} step: the form alone is {metrics.formHeight}px but the card is {metrics.cardSize}px, so the form runs past the
+          card. {fixHint}
+        </span>
+      </div>
+    );
+  }
+  if (shrink > 4) {
+    return (
+      <div className="flex items-start gap-2 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+        <span>
+          Desktop, {stepName} step: the badge is shown {metrics.badgeShown}px tall instead of {metrics.badgeWanted}px so the form stays level
+          with the {metrics.cardSize}px card. {fixHint}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2 rounded-[8px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+      <CheckCircle2 size={14} className="shrink-0" />
+      Desktop, {stepName} step: badge (full size) and form fit next to the {metrics.cardSize}px card.
+    </div>
+  );
+}
+
+function colorListBind(source, update, path) {
+  return { colors: getIn(source, path) || [], onChange: (v) => update(path, v) };
 }
 
 function ResetBtn({ onClick, label = 'Reset' }) {
