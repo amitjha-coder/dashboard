@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { format, subDays, startOfMonth, endOfMonth, subMonths } from 'date-fns';
 import {
   Route,
@@ -22,6 +22,7 @@ import {
   TrendingDown,
   Calendar,
   ArrowRight,
+  ChevronRight,
 } from 'lucide-react';
 import PageHeader from '../../../../components/common/PageHeader';
 import {
@@ -628,11 +629,87 @@ function sumRows(rows) {
 }
 
 /**
+ * What a derived group (Channel grouping) is made of: its rule and the top
+ * source / medium / campaign rows that landed in it this range.
+ */
+function GroupMembers({ row, colSpan }) {
+  return (
+    <tr className='border-b border-hairline-soft bg-panel-alt/60'>
+      <td colSpan={colSpan} className='px-3 py-2.5'>
+        <p className='text-[11px] text-ink-soft'>
+          <span className='font-semibold text-ink'>Rule: </span>{row.rule}
+        </p>
+        {row.members.length ? (
+          <table className='mt-1.5 w-auto text-[11px]'>
+            <thead>
+              <tr className='text-ink-muted'>
+                <th className='py-1 pr-3 text-left font-semibold'>Source / medium</th>
+                <th className='py-1 pr-3 text-left font-semibold'>Campaign</th>
+                <th className='py-1 text-right font-semibold'>Sessions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {row.members.map((m) => (
+                <tr key={`${m.source}|${m.medium}|${m.campaign}`}>
+                  <td className='whitespace-nowrap py-0.5 pr-3 text-ink-soft'>{m.source} / {m.medium}</td>
+                  <td className='max-w-[460px] truncate py-0.5 pr-3 text-ink' title={m.campaign}>{m.campaign}</td>
+                  <td className='py-0.5 text-right text-ink-soft'>{fmt(m.sessions)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className='mt-1 text-[11px] text-ink-muted'>No sessions in this range.</p>
+        )}
+        {row.members.length > 0 && (
+          <p className='mt-1 text-[10.5px] text-ink-muted'>
+            Top {row.members.length} source / medium / campaign by sessions · {fmt(row.sessions)} sessions in this group.
+          </p>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * A derived grouping's rules in the order they are tried (first match wins),
+ * with each group's share of sessions — the sheet, as the backend applies it.
+ */
+function GroupRules({ groups, rows, totalSessions }) {
+  const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
+  return (
+    <details className='mt-3 rounded-lg border border-hairline-soft px-3 py-2 text-[11px]'>
+      <summary className='cursor-pointer font-semibold text-ink'>Grouping rules, in the order they are tried ({groups.length})</summary>
+      <ol className='mt-2 space-y-1'>
+        {groups.map((g, i) => (
+          <li key={g} className='grid grid-cols-[22px_190px_minmax(0,1fr)_110px] gap-2 max-md:grid-cols-[22px_minmax(0,1fr)]'>
+            <span className='text-ink-muted'>{i + 1}</span>
+            <span className={`font-medium ${byKey[g]?.other ? 'italic text-ink-soft' : 'text-ink'}`}>{g}</span>
+            <span className='text-ink-soft max-md:col-start-2'>{byKey[g]?.rule}</span>
+            <span className='text-right text-ink-muted max-md:col-start-2 max-md:text-left'>
+              {fmt(byKey[g]?.sessions || 0)} sessions · {pct(rate(byKey[g]?.sessions || 0, totalSessions), 1)}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+/**
  * Segment x stage matrix with a Signups column, a choice of what the small
  * rate under each number means, and totals at the foot: the sum of the rows
- * shown, the exact all-traffic totals, and the database signup count.
+ * shown, the exact all-traffic totals, and the database signup count. Rows of
+ * a derived grouping open to show their rule and top campaigns.
  */
 function BreakdownTable({ rows, allRows, totals, traffic, metric, label, rateMode, dbSignups }) {
+  const [open, setOpen] = useState(() => new Set());
+  const toggle = (key) => setOpen((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
   const site = { stages: totals, sessions: traffic?.sessions || 0 };
   const overall = Object.fromEntries(SEGMENT_COLS.map((c) => [c.key, segmentRate(site.stages, site.sessions, c.key, rateMode, metric)?.r]));
 
@@ -683,22 +760,42 @@ function BreakdownTable({ rows, allRows, totals, traffic, metric, label, rateMod
         <tbody>
           {rows.map((row) => {
             const lowQuality = isLowQuality(row);
+            const isOpen = open.has(row.key);
             return (
-              <tr key={row.key} className='border-b border-hairline-soft hover:bg-row-hover'>
-                <td className='max-w-[260px] py-2 pr-3'>
-                  <div className='flex items-center gap-1.5'>
-                    <span className='truncate font-medium text-ink' title={row.key}>{row.key || '(not set)'}</span>
-                    {lowQuality && (
-                      <span title='Clicks ATC but almost never adds — likely accidental or bot-like traffic' className='shrink-0 rounded bg-bad-bg px-1 text-[9.5px] font-semibold text-bad-fg'>
-                        Low quality
+              <Fragment key={row.key}>
+                <tr className={`border-b border-hairline-soft hover:bg-row-hover ${isOpen ? 'bg-panel-alt/60' : ''}`}>
+                  <td className='max-w-[260px] py-2 pr-3'>
+                    <div className='flex items-center gap-1.5'>
+                      {row.members && (
+                        <button
+                          type='button'
+                          onClick={() => toggle(row.key)}
+                          aria-expanded={isOpen}
+                          aria-label={`${isOpen ? 'Hide' : 'Show'} the rule and top campaigns for ${row.key}`}
+                          className='-ml-1 shrink-0 rounded p-0.5 text-ink-muted hover:bg-panel-alt hover:text-ink'
+                        >
+                          <ChevronRight size={13} className={`transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+                        </button>
+                      )}
+                      <span
+                        className={`truncate font-medium ${row.other ? 'italic text-ink-soft' : 'text-ink'}`}
+                        title={row.rule ? `${row.key}: ${row.rule}` : row.key}
+                      >
+                        {row.key || '(not set)'}
                       </span>
-                    )}
-                  </div>
-                  <div className='text-[10.5px] text-ink-muted'>{fmt(row.sessions)} sessions</div>
-                </td>
-                {SEGMENT_COLS.map((c) => cell(row.stages, row.sessions, c.key, { muted: c.key === 'view_item', lowQuality }))}
-                <td className='px-2 py-2 text-right font-semibold text-ink'>{finalRate(row.stages)}</td>
-              </tr>
+                      {lowQuality && (
+                        <span title='Clicks ATC but almost never adds — likely accidental or bot-like traffic' className='shrink-0 rounded bg-bad-bg px-1 text-[9.5px] font-semibold text-bad-fg'>
+                          Low quality
+                        </span>
+                      )}
+                    </div>
+                    <div className='text-[10.5px] text-ink-muted'>{fmt(row.sessions)} sessions</div>
+                  </td>
+                  {SEGMENT_COLS.map((c) => cell(row.stages, row.sessions, c.key, { muted: c.key === 'view_item', lowQuality }))}
+                  <td className='px-2 py-2 text-right font-semibold text-ink'>{finalRate(row.stages)}</td>
+                </tr>
+                {isOpen && row.members && <GroupMembers row={row} colSpan={SEGMENT_COLS.length + 2} />}
+              </Fragment>
             );
           })}
         </tbody>
@@ -1117,7 +1214,18 @@ export default function CheckoutFunnelPage() {
               </div>
             }
           >
+            {/* An older backend doesn't know a newer option and falls back to
+                Channel — say so rather than show that split under the new label. */}
+            {!loading && data.breakdown.key !== breakdown && (
+              <div className='mb-3 flex items-start gap-2 rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn-fg'>
+                <AlertTriangle size={14} className='mt-0.5 shrink-0' />
+                <span>
+                  The backend at {BACKEND_URL.replace(/^https?:\/\//, '')} doesn&apos;t support &quot;{BREAKDOWN_OPTIONS.find((o) => o.key === breakdown)?.label}&quot; yet, so this table shows the {BREAKDOWN_OPTIONS.find((o) => o.key === data.breakdown.key)?.label || data.breakdown.key} split instead. Deploy the latest lucira-backend to see it.
+                </span>
+              </div>
+            )}
             <BreakdownTable
+              key={data.breakdown.key}
               rows={showAllSegments ? data.breakdown.rows : data.breakdown.rows.slice(0, SEGMENT_PAGE)}
               allRows={data.breakdown.rows}
               totals={t}
@@ -1130,8 +1238,10 @@ export default function CheckoutFunnelPage() {
             <div className='mt-2 flex flex-wrap items-center gap-3 text-[11px] text-ink-muted'>
               <span>
                 Showing {showAllSegments ? data.breakdown.rows.length : Math.min(SEGMENT_PAGE, data.breakdown.rows.length)} of {data.breakdown.totalRows} segments, ranked by ATC-click sessions
+                {data.breakdown.groups ? ' (Unmatched last)' : ''}
                 {data.breakdown.totalRows > data.breakdown.rows.length ? ` (top ${data.breakdown.rows.length} loaded)` : ''}.
-                {' '}Use &quot;All traffic&quot; as the reference total: GA4 estimates session counts, so a row sum can differ from it by ~1%.
+                {data.breakdown.groups && ' Each session goes to the first group whose rule matches its source / medium / campaign; open a row for its rule and top campaigns.'}
+                {' '}Use &quot;All traffic&quot; as the reference total: GA4 estimates session counts, so a row sum can differ from it by ~1–2%.
               </span>
               {data.breakdown.rows.length > SEGMENT_PAGE && (
                 <button type='button' onClick={() => setShowAllSegments((v) => !v)} className='font-semibold text-ink underline underline-offset-2'>
@@ -1139,6 +1249,9 @@ export default function CheckoutFunnelPage() {
                 </button>
               )}
             </div>
+            {data.breakdown.groups && (
+              <GroupRules groups={data.breakdown.groups} rows={data.breakdown.rows} totalSessions={data.traffic?.sessions || 0} />
+            )}
           </Card>
 
           <p className='pb-4 text-[11px] leading-relaxed text-ink-muted'>
