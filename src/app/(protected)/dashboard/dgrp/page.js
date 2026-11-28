@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Image from 'next/image';
 import {
   Coins,
@@ -57,7 +57,15 @@ export default function DgrpAdminPage() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef(null);
   const [statusFilter, setStatusFilter] = useState('all');
+
+  useEffect(() => {
+    if (searchOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [searchOpen]);
 
   // Selected plan for detail modal
   const [selectedPlan, setSelectedPlan] = useState(null);
@@ -234,9 +242,9 @@ export default function DgrpAdminPage() {
       </div>
 
       {/* Filters & Search */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-zinc-200">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-zinc-200">
         {/* Status Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           {[
             { id: 'all', label: 'All Plans' },
             { id: 'active', label: 'Active' },
@@ -260,15 +268,51 @@ export default function DgrpAdminPage() {
           ))}
         </div>
 
-        {/* Search Bar */}
-        <div className="relative w-full sm:w-80">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" size={16} />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search code, customer, mobile, SKU..."
-            className="pl-9 h-10 text-xs rounded-xl bg-zinc-50/70 border-zinc-200"
-          />
+        {/* Expandable Search */}
+        <div className="flex items-center shrink-0 ml-auto">
+          {searchOpen || search ? (
+            <div className="relative w-64 sm:w-72 transition-all duration-200">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" size={16} />
+              <Input
+                ref={searchInputRef}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onBlur={() => {
+                  if (!search.trim()) setSearchOpen(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSearch('');
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder="Search code, customer, mobile, SKU..."
+                className="pl-9 pr-8 h-9 text-xs rounded-xl bg-zinc-50/70 border-zinc-200"
+              />
+              <button
+                type="button"
+                aria-label="Close search"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setSearch('');
+                  setSearchOpen(false);
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 p-0.5 rounded-md cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              aria-label="Search plans"
+              title="Search plans"
+              onClick={() => setSearchOpen(true)}
+              className="flex items-center justify-center h-9 w-9 rounded-xl border border-zinc-200 bg-zinc-50/70 text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
+            >
+              <Search size={16} />
+            </button>
+          )}
         </div>
       </div>
 
