@@ -491,66 +491,157 @@ export default function DgrpAdminPage() {
 
       {/* Plan Detail Modal */}
       <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto p-6 rounded-3xl bg-white">
-          <DialogTitle className="text-lg font-bold text-zinc-900 flex items-center justify-between">
+        <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto overflow-x-hidden p-6 rounded-3xl bg-white">
+          <DialogTitle className="text-lg font-bold text-zinc-900 flex flex-wrap items-center justify-between gap-2 pr-8">
             <span>DGRP Plan Details: {selectedPlan?.plan_code}</span>
+            {selectedPlan?.shopify_order_name && (
+              <span className="text-xs font-semibold text-zinc-600 bg-zinc-100 border border-zinc-200 px-2.5 py-1 rounded-lg">
+                Order {selectedPlan.shopify_order_name}
+              </span>
+            )}
           </DialogTitle>
 
           {selectedPlan && (
-            <div className="space-y-6 pt-3 text-xs">
+            <div className="space-y-5 pt-2 text-xs">
               {/* Product & Rate Overview */}
-              <div className="flex gap-4 items-center bg-zinc-50 p-4 rounded-2xl border border-zinc-100">
-                <div className="relative size-16 shrink-0 overflow-hidden rounded-xl bg-white border border-zinc-200 p-1">
-                  {selectedPlan.product?.image ? (
-                    <Image
-                      src={selectedPlan.product.image}
-                      alt={selectedPlan.product.title || 'Product'}
-                      fill
-                      className="object-contain"
-                      unoptimized
-                    />
-                  ) : (
-                    <Coins size={24} className="text-zinc-400 m-auto" />
-                  )}
+              <div className="flex flex-col sm:flex-row gap-4 sm:items-center justify-between bg-zinc-50 p-4 rounded-2xl border border-zinc-100">
+                <div className="flex gap-4 items-center min-w-0">
+                  <div className="relative size-16 shrink-0 overflow-hidden rounded-xl bg-white border border-zinc-200 p-1">
+                    {selectedPlan.product?.image ? (
+                      <Image
+                        src={selectedPlan.product.image}
+                        alt={selectedPlan.product.title || 'Product'}
+                        fill
+                        className="object-contain"
+                        unoptimized
+                      />
+                    ) : (
+                      <Coins size={24} className="text-zinc-400 m-auto" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="font-bold text-sm text-zinc-900">{selectedPlan.product?.title}</h4>
+                    <p className="text-zinc-500">
+                      SKU: {selectedPlan.product?.sku || 'N/A'} · {selectedPlan.product?.metal_purity}{' '}
+                      {selectedPlan.product?.metal_color}
+                      {selectedPlan.product?.metal_weight ? ` · ${selectedPlan.product.metal_weight}g` : ''}
+                    </p>
+                    <p className="text-[#5A413F] font-bold mt-0.5">
+                      Locked Gold Rate: ₹{fmtPrice(selectedPlan.financials?.locked_gold_rate)}/gm
+                    </p>
+                  </div>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <h4 className="font-bold text-sm text-zinc-900">{selectedPlan.product?.title}</h4>
-                  <p className="text-zinc-500">
-                    SKU: {selectedPlan.product?.sku || 'N/A'} · {selectedPlan.product?.metal_purity}{' '}
-                    {selectedPlan.product?.metal_color} · {selectedPlan.product?.metal_weight}g
-                  </p>
-                  <p className="text-[#5A413F] font-bold mt-0.5">
-                    Locked Gold Rate: ₹{fmtPrice(selectedPlan.financials?.locked_gold_rate)}/gm
-                  </p>
+
+                <div className="grid grid-cols-3 gap-3 sm:text-right border-t sm:border-t-0 pt-3 sm:pt-0 border-zinc-200/70 shrink-0">
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Total Value</span>
+                    <span className="font-bold text-zinc-900">₹{fmtPrice(selectedPlan.financials?.original_product_price)}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Paid</span>
+                    <span className="font-bold text-emerald-700">₹{fmtPrice(selectedPlan.financials?.total_paid)}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Pending</span>
+                    <span className="font-bold text-amber-700">₹{fmtPrice(selectedPlan.financials?.amount_pending)}</span>
+                  </div>
                 </div>
               </div>
 
-              {/* Customer & Shipping Address */}
+              {/* Customer & Shipping Details */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="rounded-2xl border border-zinc-100 bg-white p-4 space-y-1">
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                    Customer Info
-                  </span>
-                  <p className="font-bold text-zinc-900">
-                    {selectedPlan.customer?.first_name} {selectedPlan.customer?.last_name}
-                  </p>
-                  <p className="text-zinc-600">Mobile: {selectedPlan.customer?.mobile}</p>
-                  <p className="text-zinc-600">Email: {selectedPlan.customer?.email || 'N/A'}</p>
+                <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+                      Customer Details
+                    </span>
+                    {selectedPlan.shipping_address?.is_company && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 border border-zinc-200">
+                        Company Purchase
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="font-bold text-sm text-zinc-900">
+                      {[selectedPlan.customer?.first_name, selectedPlan.customer?.last_name].filter(Boolean).join(' ') ||
+                        [selectedPlan.shipping_address?.first_name, selectedPlan.shipping_address?.last_name].filter(Boolean).join(' ') ||
+                        'N/A'}
+                    </p>
+                    <div className="grid grid-cols-[72px_1fr] gap-y-1 text-zinc-600">
+                      <span className="text-zinc-400">Mobile:</span>
+                      <span className="font-medium text-zinc-800">
+                        {selectedPlan.customer?.mobile || selectedPlan.shipping_address?.mobile || 'N/A'}
+                      </span>
+                      <span className="text-zinc-400">Email:</span>
+                      <span className="font-medium text-zinc-800 break-all">
+                        {selectedPlan.customer?.email || selectedPlan.shipping_address?.email || 'N/A'}
+                      </span>
+                      <span className="text-zinc-400">Enrolled:</span>
+                      <span className="font-medium text-zinc-800">{fmtDate(selectedPlan.created_at)}</span>
+                      {selectedPlan.customer?.user_id && (
+                        <>
+                          <span className="text-zinc-400">Customer ID:</span>
+                          <span className="font-mono text-[11px] text-zinc-700 break-all">
+                            {String(selectedPlan.customer.user_id).split('/').pop()}
+                          </span>
+                        </>
+                      )}
+                      {selectedPlan.shipping_address?.company && (
+                        <>
+                          <span className="text-zinc-400">Company:</span>
+                          <span className="font-medium text-zinc-800">{selectedPlan.shipping_address.company}</span>
+                        </>
+                      )}
+                      {selectedPlan.shipping_address?.gstin && (
+                        <>
+                          <span className="text-zinc-400">GSTIN:</span>
+                          <span className="font-mono text-[11px] text-zinc-800">{selectedPlan.shipping_address.gstin}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                <div className="rounded-2xl border border-zinc-100 bg-white p-4 space-y-1">
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                    Shipping Address ({selectedPlan.shipping_address?.delivery_method?.toUpperCase()})
-                  </span>
-                  <p className="text-zinc-800 leading-relaxed">
-                    {selectedPlan.shipping_address?.address_line}
-                    {selectedPlan.shipping_address?.landmark
-                      ? `, ${selectedPlan.shipping_address.landmark}`
-                      : ''}
-                    <br />
-                    {selectedPlan.shipping_address?.city}, {selectedPlan.shipping_address?.state} -{' '}
-                    {selectedPlan.shipping_address?.pincode}
-                  </p>
+                <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+                      Shipping / Delivery Details
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 uppercase">
+                      {selectedPlan.shipping_address?.delivery_method || 'delivery'}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {(selectedPlan.shipping_address?.first_name || selectedPlan.shipping_address?.last_name) && (
+                      <p className="font-bold text-zinc-900">
+                        {[selectedPlan.shipping_address?.first_name, selectedPlan.shipping_address?.last_name]
+                          .filter(Boolean)
+                          .join(' ')}
+                      </p>
+                    )}
+                    <p className="text-zinc-700 leading-relaxed">
+                      {selectedPlan.shipping_address?.address_line || 'N/A'}
+                      {selectedPlan.shipping_address?.landmark
+                        ? `, ${selectedPlan.shipping_address.landmark}`
+                        : ''}
+                      <br />
+                      {[selectedPlan.shipping_address?.city, selectedPlan.shipping_address?.state]
+                        .filter(Boolean)
+                        .join(', ')}
+                      {selectedPlan.shipping_address?.pincode ? ` - ${selectedPlan.shipping_address.pincode}` : ''}
+                      {selectedPlan.shipping_address?.country ? `, ${selectedPlan.shipping_address.country}` : ''}
+                    </p>
+                    {(selectedPlan.shipping_address?.mobile || selectedPlan.shipping_address?.email) && (
+                      <div className="pt-1 border-t border-zinc-100 text-[11px] text-zinc-500 space-y-0.5">
+                        {selectedPlan.shipping_address?.mobile && (
+                          <p>Contact: <span className="text-zinc-800 font-medium">{selectedPlan.shipping_address.mobile}</span></p>
+                        )}
+                        {selectedPlan.shipping_address?.email && (
+                          <p className="break-all">Email: <span className="text-zinc-800 font-medium">{selectedPlan.shipping_address.email}</span></p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -583,7 +674,7 @@ export default function DgrpAdminPage() {
                   Payment History &amp; Installments Ledger
                 </span>
 
-                <div className="rounded-2xl border border-zinc-200 overflow-hidden">
+                <div className="rounded-2xl border border-zinc-200 overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-zinc-50 text-[10px] font-bold text-zinc-400 uppercase border-b border-zinc-100">
                       <tr>
