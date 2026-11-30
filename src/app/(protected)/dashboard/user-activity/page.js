@@ -28,7 +28,9 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
-  MousePointerClick
+  MousePointerClick,
+  Monitor,
+  Smartphone
 } from 'lucide-react';
 import { DataTable } from '../../../../components/ui/DataTable';
 import { Badge } from '../../../../components/ui/badge';
@@ -58,6 +60,45 @@ export const getAuthSource = (item) => {
 
   return 'others';
 };
+
+// Desktop / mobile split. The backend sets `device` on every tracking row from
+// the shopper's browser (lucira-backend lib/device.js: desktop / mobile /
+// tablet / app). Rows logged before that have none and show as "Not recorded".
+const DEVICE_BUCKETS = [
+  { key: 'desktop', label: 'Desktop', Icon: Monitor },
+  { key: 'mobile', label: 'Mobile', Icon: Smartphone, title: 'Phones and tablets' },
+  { key: 'app', label: 'App', title: 'Lucira mobile app' },
+  { key: 'unknown', label: 'Not recorded', title: 'Logged before device tracking went live, so no device was saved' },
+];
+const deviceBucket = (device) => {
+  const d = String(device || '').toLowerCase();
+  if (d === 'desktop') return 'desktop';
+  if (d === 'mobile' || d === 'tablet') return 'mobile';
+  if (d === 'app') return 'app';
+  return 'unknown';
+};
+const emptyDeviceSplit = () => ({ desktop: 0, mobile: 0, app: 0, unknown: 0 });
+
+// Desktop / Mobile rows nested under a source row, numbers lined up with the
+// source's badge. App / Not recorded only appear when non-zero.
+function DeviceSplit({ split }) {
+  if (!split) return null;
+  return (
+    <div className="-mt-1 ml-[6px] flex flex-col gap-1 border-l border-[#e1e3e5] pl-3">
+      {DEVICE_BUCKETS.filter((b) => b.key === 'desktop' || b.key === 'mobile' || split[b.key] > 0).map(({ key, label, Icon, title }) => (
+        <div key={key} className="flex items-center justify-between text-[11px] text-[#5c5f62]" title={title}>
+          <span className="flex items-center gap-1.5">
+            {Icon ? <Icon size={12} className="text-[#8c9196]" /> : <span className="w-3" />}
+            {label}
+          </span>
+          <span className={`min-w-[28px] pr-2 text-right font-semibold ${key === 'unknown' ? 'text-[#8c9196]' : 'text-[#303030]'}`}>
+            {(split[key] || 0).toLocaleString()}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const getPageType = (path) => {
   if (!path || path === 'unknown') return 'Unknown Source';
@@ -319,11 +360,12 @@ export default function UserTrackingPage() {
         shipping: 0, 
         cart: 0, 
         direct: 0, 
-        others: 0, 
-        external: 0, 
-        internal: 0 
+        others: 0,
+        external: 0,
+        internal: 0,
+        scratchDevice: emptyDeviceSplit()
       },
-      login: { 
+      login: {
         total: 0, 
         scratch: 0, 
         wheel: 0, 
@@ -332,9 +374,10 @@ export default function UserTrackingPage() {
         shipping: 0, 
         cart: 0, 
         direct: 0, 
-        others: 0, 
-        external: 0, 
-        internal: 0 
+        others: 0,
+        external: 0,
+        internal: 0,
+        scratchDevice: emptyDeviceSplit()
       },
       cart: { total: 0, pdp: 0, external: 0, internal: 0 },
       popupViews: backendPopupStats ? {
@@ -396,7 +439,10 @@ export default function UserTrackingPage() {
 
       if (type === 'REGISTER') {
         m.register.total++;
-        if (authSource === 'scratch_card') m.register.scratch++;
+        if (authSource === 'scratch_card') {
+          m.register.scratch++;
+          m.register.scratchDevice[deviceBucket(item.device)]++;
+        }
         else if (authSource === 'spin_wheel') m.register.wheel++;
         else if (authSource === 'atc_login') m.register.atc++;
         else if (authSource === 'unlock_coupon') m.register.coupon++;
@@ -409,7 +455,10 @@ export default function UserTrackingPage() {
         else m.register.external++;
       } else if (type === 'LOGIN') {
         m.login.total++;
-        if (authSource === 'scratch_card') m.login.scratch++;
+        if (authSource === 'scratch_card') {
+          m.login.scratch++;
+          m.login.scratchDevice[deviceBucket(item.device)]++;
+        }
         else if (authSource === 'spin_wheel') m.login.wheel++;
         else if (authSource === 'atc_login') m.login.atc++;
         else if (authSource === 'unlock_coupon') m.login.coupon++;
@@ -434,6 +483,26 @@ export default function UserTrackingPage() {
         else m.popupViews.external++;
       }
     });
+
+    // Scratch-card view-only sessions by device: sessions shown the card on
+    // that device (backend popupStats.scratchByDevice) minus the sessions that
+    // signed up / logged in through it. Older backends don't send the split.
+    if (backendPopupStats?.scratchByDevice) {
+      const shown = emptyDeviceSplit();
+      Object.entries(backendPopupStats.scratchByDevice).forEach(([device, v]) => {
+        shown[deviceBucket(device)] += v?.sessions || 0;
+      });
+      const converted = { desktop: new Set(), mobile: new Set(), app: new Set(), unknown: new Set() };
+      trackingData.forEach((item) => {
+        const t = (item.type || '').toUpperCase();
+        if ((t === 'REGISTER' || t === 'LOGIN') && item.sessionId && getAuthSource(item) === 'scratch_card') {
+          converted[deviceBucket(item.device)].add(item.sessionId);
+        }
+      });
+      m.viewOnly.scratchDevice = Object.fromEntries(
+        Object.keys(shown).map((k) => [k, Math.max(0, shown[k] - converted[k].size)])
+      );
+    }
 
     // ATC Conversion Funnel calculation (User clicked ATC -> Prompted -> Authenticated -> Proceeded to Cart)
     const atcConverted = (m.register.atc || 0) + (m.login.atc || 0);
@@ -703,6 +772,17 @@ export default function UserTrackingPage() {
               <span className="truncate" title={page}>{cleanPage}</span>
             </div>
             <span className="text-[9px] text-ink-muted font-mono tracking-tighter">IP: {row.original.ip || '0.0.0.0'}</span>
+            {row.original.device && (
+              <span
+                className="flex items-center gap-1 text-[10px] text-ink-soft font-medium capitalize"
+                title={row.original.deviceSource === 'shopify_signup_tag'
+                  ? 'From the Shopify signup tag (signup_popup_desktop / signup_popup_mobile)'
+                  : row.original.userAgent || undefined}
+              >
+                {deviceBucket(row.original.device) === 'desktop' ? <Monitor size={11} /> : <Smartphone size={11} />}
+                {row.original.device}
+              </span>
+            )}
           </div>
         );
       },
@@ -1123,6 +1203,7 @@ export default function UserTrackingPage() {
                     {metrics.viewOnly.scratch.toLocaleString()}
                   </span>
                 </div>
+                <DeviceSplit split={metrics.viewOnly.scratchDevice} />
                 <div className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 text-[#303030] font-medium">
                     <ShoppingCart size={13} className="text-teal-600" /> ATC Modal
@@ -1232,6 +1313,7 @@ export default function UserTrackingPage() {
                     {metrics.register.scratch}
                   </span>
                 </div>
+                <DeviceSplit split={metrics.register.scratchDevice} />
                 <div className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 text-[#303030] font-medium">
                     <ShoppingCart size={13} className="text-teal-600" /> ATC Login
@@ -1367,6 +1449,7 @@ export default function UserTrackingPage() {
                     {metrics.login.scratch}
                   </span>
                 </div>
+                <DeviceSplit split={metrics.login.scratchDevice} />
                 <div className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 text-[#303030] font-medium">
                     <ShoppingCart size={13} className="text-teal-600" /> ATC Login

@@ -71,6 +71,8 @@ export const CTA_LABELS = {
 
 export const BREAKDOWN_OPTIONS = [
   { key: 'channel', label: 'Channel' },
+  // Lucira's own TOF / MOF / BOF groups (lucira-backend lib/channelGroups.js)
+  { key: 'channelGroup', label: 'Channel grouping' },
   { key: 'sourceMedium', label: 'Source / Medium' },
   { key: 'campaign', label: 'Campaign' },
   { key: 'device', label: 'Device' },
@@ -145,7 +147,10 @@ export function buildInsights(data, { metric, useShopify }) {
   const t = data.totals;
   const siteAdd = rate(t.add_to_cart[metric], t.atc_click[metric]);
   const minBase = Math.max(30, (t.atc_click[metric] || 0) * 0.03);
-  const junk = (data.breakdown?.rows || [])
+  // A grouping's catch-all row (`other`, e.g. "Unmatched") is not a segment
+  // anyone can act on, so it never becomes an insight.
+  const segments = (data.breakdown?.rows || []).filter((row) => !row.other);
+  const junk = segments
     .filter((row) => row.stages.atc_click[metric] >= minBase)
     .map((row) => ({ row, add: rate(row.stages.add_to_cart[metric], row.stages.atc_click[metric]) }))
     .filter((x) => x.add < siteAdd * 0.4)
@@ -215,7 +220,7 @@ export function buildInsights(data, { metric, useShopify }) {
   }
 
   // 4. Best segment by reaching checkout.
-  const strong = (data.breakdown?.rows || [])
+  const strong = segments
     .filter((row) => row.stages.atc_click[metric] >= minBase)
     .map((row) => ({ row, r: rate(row.stages.begin_checkout[metric], row.stages.atc_click[metric]) }))
     .sort((a, b) => b.r - a.r)[0];
