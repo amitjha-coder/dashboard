@@ -212,7 +212,7 @@ export default function ProductDiscountsPage() {
   };
 
   // Opens/closes today's birthday or anniversary windows for this rule right
-  // now instead of waiting for the nightly 03:15 IST pass. It reads every
+  // now instead of waiting for the daily 09:00 IST pass. It reads every
   // customer's saved dates from Shopify, so it takes a moment.
   const handleOccasionSync = async (discount) => {
     setOccasionSyncingId(discount.id);
