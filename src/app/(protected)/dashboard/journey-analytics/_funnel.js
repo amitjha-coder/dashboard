@@ -71,6 +71,8 @@ export const CTA_LABELS = {
 
 export const BREAKDOWN_OPTIONS = [
   { key: 'channel', label: 'Channel' },
+  // Lucira's own TOF / MOF / BOF groups (lucira-backend lib/channelGroups.js)
+  { key: 'channelGroup', label: 'Channel grouping' },
   { key: 'sourceMedium', label: 'Source / Medium' },
   { key: 'campaign', label: 'Campaign' },
   { key: 'device', label: 'Device' },
@@ -88,6 +90,15 @@ const FIXES = {
   'add_shipping_info>add_payment_info': 'Payment page leak — payment options, coins/coupon steps and the Pay Now CTA.',
   'add_payment_info>purchase': 'Pay Now does not end in an order — check gateway failures (Razorpay / PhonePe / Partial COD) and the success-page redirect.',
 };
+
+// What the funnel counts. `clicks` is the data field for every GA4 event count
+// (button clicks on CTA steps, events elsewhere); shown to people as "Events".
+export const METRIC_OPTIONS = [
+  { key: 'clicks', label: 'Events' },
+  { key: 'sessions', label: 'Sessions' },
+];
+export const DEFAULT_METRIC = 'clicks';
+export const metricNoun = (metric) => (metric === 'sessions' ? 'sessions' : 'events');
 
 export const fmt = (n) => (Number.isFinite(n) ? Math.round(n).toLocaleString('en-IN') : '—');
 export const pct = (r, digits = 1) => (Number.isFinite(r) ? `${(r * 100).toFixed(digits)}%` : '—');
@@ -136,7 +147,10 @@ export function buildInsights(data, { metric, useShopify }) {
   const t = data.totals;
   const siteAdd = rate(t.add_to_cart[metric], t.atc_click[metric]);
   const minBase = Math.max(30, (t.atc_click[metric] || 0) * 0.03);
-  const junk = (data.breakdown?.rows || [])
+  // A grouping's catch-all row (`other`, e.g. "Unmatched") is not a segment
+  // anyone can act on, so it never becomes an insight.
+  const segments = (data.breakdown?.rows || []).filter((row) => !row.other);
+  const junk = segments
     .filter((row) => row.stages.atc_click[metric] >= minBase)
     .map((row) => ({ row, add: rate(row.stages.add_to_cart[metric], row.stages.atc_click[metric]) }))
     .filter((x) => x.add < siteAdd * 0.4)
@@ -150,7 +164,7 @@ export function buildInsights(data, { metric, useShopify }) {
     out.push({
       tone: 'bad',
       title: `Biggest leak: ${from.label} → ${leak.r.label}`,
-      body: `${fmt(leak.r.dropped)} of ${fmt(from.value)} ${metric} (${pct(1 - leak.r.stepRate)}) stop here. ${FIXES[transitionKey(leak.r, leak.i, rows)] || ''}${
+      body: `${fmt(leak.r.dropped)} of ${fmt(from.value)} ${metricNoun(metric)} (${pct(1 - leak.r.stepRate)}) stop here. ${FIXES[transitionKey(leak.r, leak.i, rows)] || ''}${
         leak.r.key === 'add_to_cart' && junkDrops > 0
           ? ` Note: ${fmt(junkDrops)} of these drops (${pct(rate(junkDrops, leak.r.dropped), 0)}) come from the low-quality segments flagged below.`
           : ''}`,
@@ -201,12 +215,12 @@ export function buildInsights(data, { metric, useShopify }) {
     out.push({
       tone: 'bad',
       title: `${junk.length} segment${junk.length > 1 ? 's' : ''} click ATC but almost never add`,
-      body: `${junk.slice(0, 3).map((x) => `${x.row.key || '(not set)'} (${pct(x.add)} added)`).join(', ')} — ${fmt(clicks)} ATC-click ${metric} vs a ${pct(siteAdd)} site average. Likely accidental / bot-like clicks or a broken landing; they inflate the top of the funnel.`,
+      body: `${junk.slice(0, 3).map((x) => `${x.row.key || '(not set)'} (${pct(x.add)} added)`).join(', ')} — ${fmt(clicks)} ATC-click ${metricNoun(metric)} vs a ${pct(siteAdd)} site average. Likely accidental / bot-like clicks or a broken landing; they inflate the top of the funnel.`,
     });
   }
 
   // 4. Best segment by reaching checkout.
-  const strong = (data.breakdown?.rows || [])
+  const strong = segments
     .filter((row) => row.stages.atc_click[metric] >= minBase)
     .map((row) => ({ row, r: rate(row.stages.begin_checkout[metric], row.stages.atc_click[metric]) }))
     .sort((a, b) => b.r - a.r)[0];
@@ -214,7 +228,7 @@ export function buildInsights(data, { metric, useShopify }) {
     out.push({
       tone: 'ok',
       title: `Best segment: ${strong.row.key || '(not set)'}`,
-      body: `${pct(strong.r)} of its ATC-click ${metric} reach checkout vs ${pct(rate(t.begin_checkout[metric], t.atc_click[metric]))} overall — worth more budget.`,
+      body: `${pct(strong.r)} of its ATC-click ${metricNoun(metric)} reach checkout vs ${pct(rate(t.begin_checkout[metric], t.atc_click[metric]))} overall — worth more budget.`,
     });
   }
 
