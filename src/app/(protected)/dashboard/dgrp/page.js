@@ -171,7 +171,7 @@ export default function DgrpAdminPage() {
             DGRP (Lock &amp; Key) Plans
           </h1>
           <p className="text-sm text-zinc-500 mt-1">
-            Manage Daily Gold Rate Protection customer enrollments, payment schedules, and pre-closures.
+            Manage Double Gold Rate Protection customer enrollments, payment schedules, and pre-closures.
           </p>
         </div>
 
@@ -197,7 +197,7 @@ export default function DgrpAdminPage() {
       )}
 
       {/* KPI Stats Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4">
         <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-1 shadow-xs">
           <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Total Plans</span>
           <p className="text-2xl font-bold text-zinc-900">{stats?.total_plans || 0}</p>
@@ -209,6 +209,16 @@ export default function DgrpAdminPage() {
           <p className="text-2xl font-bold text-emerald-600">{stats?.active_plans || 0}</p>
           <span className="text-[10px] text-zinc-500 font-medium">Ongoing EMIs</span>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('defaulter')}
+          className="text-left rounded-2xl border border-red-200/80 bg-red-50/40 hover:bg-red-50 p-4 space-y-1 shadow-xs transition-colors cursor-pointer"
+        >
+          <span className="text-[11px] font-bold text-red-600 uppercase tracking-wider">Defaulters</span>
+          <p className="text-2xl font-bold text-red-600">{stats?.defaulter_plans || 0}</p>
+          <span className="text-[10px] text-red-600/80 font-medium">Past 10d grace</span>
+        </button>
 
         <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-1 shadow-xs">
           <span className="text-[11px] font-bold text-purple-600 uppercase tracking-wider">Pre-Closed</span>
@@ -248,6 +258,10 @@ export default function DgrpAdminPage() {
           {[
             { id: 'all', label: 'All Plans' },
             { id: 'active', label: 'Active' },
+            {
+              id: 'defaulter',
+              label: stats?.defaulter_plans ? `Defaulters (${stats.defaulter_plans})` : 'Defaulters',
+            },
             { id: 'completed', label: 'Fully Paid' },
             { id: 'pre_closed', label: 'Pre-Closed' },
             { id: 'dispatched', label: 'Dispatched' },
@@ -427,9 +441,13 @@ export default function DgrpAdminPage() {
                             style={{
                               width: `${Math.min(
                                 100,
-                                ((plan.financials?.total_paid || 0) /
-                                  (plan.financials?.original_product_price || 1)) *
-                                  100
+                                Math.max(
+                                  0,
+                                  (((plan.financials?.original_product_price || 0) -
+                                    (plan.financials?.amount_pending ?? 0)) /
+                                    (plan.financials?.original_product_price || 1)) *
+                                    100
+                                )
                               )}%`,
                             }}
                           />
@@ -437,34 +455,50 @@ export default function DgrpAdminPage() {
                       </td>
 
                       <td className="py-4 px-4">
-                        <Badge
-                          variant={
-                            ['completed', 'dispatched', 'delivered'].includes(plan.financials?.status)
-                              ? 'ok'
-                              : plan.financials?.status === 'pre_closed'
-                              ? 'secondary'
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge
+                            variant={
+                              ['completed', 'dispatched', 'delivered'].includes(plan.financials?.status)
+                                ? 'ok'
+                                : plan.financials?.status === 'pre_closed'
+                                ? 'secondary'
+                                : plan.financials?.status === 'cancelled'
+                                ? 'destructive'
+                                : 'warn'
+                            }
+                            className={`uppercase font-bold text-[10px] ${
+                              plan.financials?.status === 'cancelled'
+                                ? 'bg-red-50 text-red-700 border border-red-200'
+                                : ''
+                            }`}
+                          >
+                            {plan.financials?.status === 'pre_closed'
+                              ? 'Pre-Closed'
+                              : plan.financials?.status === 'completed'
+                              ? 'Fully Paid'
+                              : plan.financials?.status === 'dispatched'
+                              ? 'Dispatched'
+                              : plan.financials?.status === 'delivered'
+                              ? 'Delivered'
                               : plan.financials?.status === 'cancelled'
-                              ? 'destructive'
-                              : 'warn'
-                          }
-                          className={`uppercase font-bold text-[10px] ${
-                            plan.financials?.status === 'cancelled'
-                              ? 'bg-red-50 text-red-700 border border-red-200'
-                              : ''
-                          }`}
-                        >
-                          {plan.financials?.status === 'pre_closed'
-                            ? 'Pre-Closed'
-                            : plan.financials?.status === 'completed'
-                            ? 'Fully Paid'
-                            : plan.financials?.status === 'dispatched'
-                            ? 'Dispatched'
-                            : plan.financials?.status === 'delivered'
-                            ? 'Delivered'
-                            : plan.financials?.status === 'cancelled'
-                            ? 'Cancelled'
-                            : `${paidCount}/${totalCount} Paid`}
-                        </Badge>
+                              ? 'Cancelled'
+                              : `${paidCount}/${totalCount} Paid`}
+                          </Badge>
+                          {plan.is_defaulter && plan.financials?.status !== 'cancelled' && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
+                              {Number(plan.default_summary?.overdue_count || 0) > 0
+                                ? `Defaulter · ${plan.default_summary.overdue_count} Overdue`
+                                : 'Defaulter'}
+                            </span>
+                          )}
+                          {!plan.is_defaulter &&
+                            Number(plan.default_summary?.in_grace_count || 0) > 0 &&
+                            plan.financials?.status === 'active' && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+                                {plan.default_summary.in_grace_count} In Grace
+                              </span>
+                            )}
+                        </div>
                       </td>
 
                       <td className="py-4 px-4 text-right">
@@ -493,7 +527,14 @@ export default function DgrpAdminPage() {
       <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
         <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto overflow-x-hidden p-6 rounded-3xl bg-white">
           <DialogTitle className="text-lg font-bold text-zinc-900 flex flex-wrap items-center justify-between gap-2 pr-8">
-            <span>DGRP Plan Details: {selectedPlan?.plan_code}</span>
+            <span className="flex flex-wrap items-center gap-2">
+              <span>DGRP Plan Details: {selectedPlan?.plan_code}</span>
+              {selectedPlan?.is_defaulter && selectedPlan?.financials?.status !== 'cancelled' && (
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
+                  Defaulter
+                </span>
+              )}
+            </span>
             {selectedPlan?.shopify_order_name && (
               <span className="text-xs font-semibold text-zinc-600 bg-zinc-100 border border-zinc-200 px-2.5 py-1 rounded-lg">
                 Order {selectedPlan.shopify_order_name}
@@ -645,6 +686,23 @@ export default function DgrpAdminPage() {
                 </div>
               </div>
 
+              {/* Defaulter / Overdue CRO Follow-up Summary */}
+              {selectedPlan.is_defaulter && selectedPlan.financials?.status !== 'cancelled' && (
+                <div className="rounded-2xl bg-red-50 p-4 border border-red-200 space-y-1 text-red-900">
+                  <span className="font-bold uppercase tracking-wider text-[10px] text-red-700">
+                    Defaulter Status · CRO Follow-up
+                  </span>
+                  <p>
+                    Overdue installments: <strong>{selectedPlan.default_summary?.overdue_count ?? 0}</strong>
+                    {' · '}Past 10-day grace: <strong>{selectedPlan.default_summary?.pending_past_grace_count ?? 0}</strong>
+                    {' · '}Total defaulted installments: <strong>{selectedPlan.default_summary?.defaulted_installment_count ?? 0}</strong>
+                  </p>
+                  <p className="text-[11px] text-red-700">
+                    Lower-rate benefit does not apply. Remaining installments and pre-closure charge the higher of locked rate or current gold rate on payment day. Plan remains active unless cancelled manually.
+                  </p>
+                </div>
+              )}
+
               {/* Pre-closure Info if closed early */}
               {selectedPlan.pre_closure?.is_preclosed && (
                 <div className="rounded-2xl bg-purple-50 p-4 border border-purple-200 space-y-1 text-purple-900">
@@ -662,6 +720,15 @@ export default function DgrpAdminPage() {
                       ₹{fmtPrice(selectedPlan.pre_closure.gold_savings_applied)}
                     </strong>
                   </p>
+                  {Number(selectedPlan.pre_closure.default_rate_surcharge || 0) > 0 && (
+                    <p className="text-red-700">
+                      Defaulter Rate Surcharge Applied:{' '}
+                      <strong>+₹{fmtPrice(selectedPlan.pre_closure.default_rate_surcharge)}</strong>
+                      {selectedPlan.pre_closure.applied_gold_rate
+                        ? ` (@ ₹${fmtPrice(selectedPlan.pre_closure.applied_gold_rate)}/gm)`
+                        : ''}
+                    </p>
+                  )}
                   <p className="text-[10px] text-purple-700 font-mono">
                     Payment ID: {selectedPlan.pre_closure.razorpay_payment_id || 'N/A'}
                   </p>
@@ -692,32 +759,47 @@ export default function DgrpAdminPage() {
                           <td className="py-2.5 px-3 text-zinc-400">{ins.installment_number}</td>
                           <td className="py-2.5 px-3 font-bold text-zinc-900">{ins.label}</td>
                           <td className="py-2.5 px-3 text-zinc-600">{fmtDate(ins.due_date)}</td>
-                          <td className="py-2.5 px-3 font-bold text-zinc-900">₹{fmtPrice(ins.amount)}</td>
+                          <td className="py-2.5 px-3 font-bold text-zinc-900">
+                            <div>₹{fmtPrice(ins.status === 'paid' && ins.paid_amount ? ins.paid_amount : ins.amount)}</div>
+                            {Number(ins.default_rate_surcharge || 0) > 0 && (
+                              <div className="text-[10px] font-medium text-red-600">
+                                +₹{fmtPrice(ins.default_rate_surcharge)} surcharge
+                                {ins.applied_gold_rate ? ` @ ₹${fmtPrice(ins.applied_gold_rate)}/gm` : ''}
+                              </div>
+                            )}
+                          </td>
                           <td className="py-2.5 px-3">
-                            <span
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border whitespace-nowrap ${
-                                ins.status === 'paid'
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  : ins.status === 'pre_closed'
-                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
-                                  : ins.status === 'cancelled'
-                                  ? 'bg-red-50 text-red-700 border-red-200'
-                                  : 'bg-amber-50 text-amber-700 border-amber-200'
-                              }`}
-                            >
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className={`size-1.5 rounded-full shrink-0 ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border whitespace-nowrap ${
                                   ins.status === 'paid'
-                                    ? 'bg-emerald-500'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                     : ins.status === 'pre_closed'
-                                    ? 'bg-purple-500'
+                                    ? 'bg-purple-50 text-purple-700 border-purple-200'
                                     : ins.status === 'cancelled'
-                                    ? 'bg-red-500'
-                                    : 'bg-amber-500'
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200'
                                 }`}
-                              />
-                              {ins.status === 'pre_closed' ? 'Pre-Closed' : ins.status}
-                            </span>
+                              >
+                                <span
+                                  className={`size-1.5 rounded-full shrink-0 ${
+                                    ins.status === 'paid'
+                                      ? 'bg-emerald-500'
+                                      : ins.status === 'pre_closed'
+                                      ? 'bg-purple-500'
+                                      : ins.status === 'cancelled'
+                                      ? 'bg-red-500'
+                                      : 'bg-amber-500'
+                                  }`}
+                                />
+                                {ins.status === 'pre_closed' ? 'Pre-Closed' : ins.status}
+                              </span>
+                              {ins.is_defaulter && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase bg-red-50 text-red-700 border border-red-200">
+                                  Defaulter
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-2.5 px-3 font-mono text-[10px] text-zinc-400 truncate max-w-[120px]">
                             {ins.razorpay_payment_id || '—'}
@@ -743,6 +825,13 @@ export default function DgrpAdminPage() {
                   {selectedPlan.cancellation?.cancel_reason && (
                     <p className="text-red-700">
                       Reason: <strong>{selectedPlan.cancellation.cancel_reason}</strong>
+                    </p>
+                  )}
+                  {typeof selectedPlan.cancellation?.cancellation_fee === 'number' && (
+                    <p className="text-red-800">
+                      {selectedPlan.cancellation.within_48h
+                        ? `Within 48h (Free Cancellation — ₹0 fee) · Refundable Amount: ₹${fmtPrice(selectedPlan.cancellation.refund_amount)}`
+                        : `After 48h (10% Fee: ₹${fmtPrice(selectedPlan.cancellation.cancellation_fee)}) · Refundable Amount: ₹${fmtPrice(selectedPlan.cancellation.refund_amount)}`}
                     </p>
                   )}
                   {selectedPlan.shopify_order_name && (
@@ -790,7 +879,13 @@ export default function DgrpAdminPage() {
                         variant="destructive"
                         disabled={updatingStatus}
                         onClick={() => {
-                          if (confirm('Are you sure you want to mark this DGRP plan as CANCELLED?')) {
+                          const prev = selectedPlan.cancellation_preview;
+                          const feeNote = prev
+                            ? prev.within_48h
+                              ? `\n\nWithin 48h of booking: Free cancellation (₹0 fee). Refundable amount: ₹${fmtPrice(prev.refund_amount)}.`
+                              : `\n\nPast 48h of booking: 10% cancellation fee (₹${fmtPrice(prev.cancellation_fee)}). Refundable amount: ₹${fmtPrice(prev.refund_amount)}.`
+                            : '';
+                          if (confirm(`Are you sure you want to mark this DGRP plan as CANCELLED?${feeNote}`)) {
                             handleUpdateStatus(selectedPlan._id, 'cancelled');
                           }
                         }}
