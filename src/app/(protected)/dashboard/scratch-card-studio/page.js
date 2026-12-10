@@ -173,6 +173,25 @@ function validate(config) {
     if (t.startAt && t.endAt && new Date(t.endAt) <= new Date(t.startAt)) errors.push(`“${t.name}”: end must be after start.`);
     if (t.badge?.mode === 'image' && !t.badge?.image) warnings.push(`“${t.name}”: badge is set to image but has none — nothing will show above the card.`);
   });
+  // A theme reusing another theme's badge shows that festival's art while it's
+  // live (e.g. a Christmas theme still carrying the Diwali badge).
+  const badgeKey = (t, desktop) => {
+    const b = desktop ? { ...(t.badge || {}), ...(t.desktop?.badge || {}) } : t.badge || {};
+    return b.mode === 'image' && b.image ? String(b.image).split('?')[0] : '';
+  };
+  const enabledThemes = config.themes.filter((t) => t.enabled !== false);
+  for (const desktop of [false, true]) {
+    for (let i = 0; i < enabledThemes.length; i++) {
+      for (let j = i + 1; j < enabledThemes.length; j++) {
+        const a = enabledThemes[i];
+        const b = enabledThemes[j];
+        const key = badgeKey(a, desktop);
+        if (key && key === badgeKey(b, desktop)) {
+          warnings.push(`“${b.name}” uses the same ${desktop ? 'desktop ' : ''}badge image as “${a.name}”, so shoppers see “${a.name}” art while “${b.name}” is live. Upload its own badge (Creatives → Badge).`);
+        }
+      }
+    }
+  }
   const prizes = config.rewards?.prizes || [];
   const live = prizes.filter((p) => p.enabled !== false && Number(p.chance) > 0);
   if (!live.length) errors.push('At least one enabled prize needs a chance above 0%.');
