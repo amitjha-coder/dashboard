@@ -20,16 +20,24 @@ import {
   Loader2,
   X,
   Package,
+  AlertTriangle,
+  Copy,
+  Link2,
+  Wallet,
+  Ban,
+  Layers,
+  Activity,
+  Lock,
+  SearchX,
 } from 'lucide-react';
 import { Badge } from '../../../../components/ui/badge';
 import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
 import { Dialog, DialogContent, DialogTitle } from '../../../../components/ui/dialog';
 import { toast } from 'react-toastify';
-import { useRouter } from 'next/navigation';
-import { BACKEND_URL, adminAuthHeaders, clearAdminToken } from '../../../../lib/adminSession';
+import { BACKEND_URL, adminAuthHeaders, backendLogin, saveAdminToken } from '../../../../lib/adminSession';
 
-const AUTH_MESSAGE = 'Lock & Key data needs a sign-in with your new dashboard password. Sign out and sign in again.';
+const AUTH_MESSAGE = 'Enter your Lock & Key password to view plans. It stays unlocked for 12 hours.';
 
 // 401/403 from the backend's admin token check -> message to show, else ''.
 async function authErrorFrom(res) {
@@ -43,6 +51,50 @@ async function authErrorFrom(res) {
 function fmtPrice(val) {
   if (val === null || val === undefined) return '0';
   return Number(val).toLocaleString('en-IN');
+}
+
+// Icon chip colours for the KPI cards, by meaning.
+const TONE_CHIP = {
+  neutral: 'bg-hairline-soft text-ink-soft',
+  ok: 'bg-ok-bg text-ok-fg',
+  bad: 'bg-bad-bg text-bad-fg',
+  purple: 'bg-purple-50 text-purple-700',
+};
+
+// The live website page where the customer manages and pays this plan: the page the order page's
+// "Manage in Double Gold" button opens, with the plan expanded. It asks them to sign in first.
+// Always the live site, never UAT. It answers 404 until Lock & Key (lucira-frontend dgrp-master) is deployed there.
+const DGRP_WEBSITE = 'https://www.lucirajewelry.com';
+const planPayUrl = (plan) => `${DGRP_WEBSITE}/admin/digi-gold?plan=${encodeURIComponent(plan?.plan_code || '')}`;
+
+async function copyText(text, message = 'Copied') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(message);
+  } catch {
+    toast.error('Could not copy. Select the text and copy it manually.');
+  }
+}
+
+const PAID_STATUSES = ['completed', 'dispatched', 'delivered'];
+
+function planStatusLabel(plan) {
+  const status = plan?.financials?.status;
+  if (status === 'pre_closed') return 'Pre-Closed';
+  if (status === 'completed') return 'Fully Paid';
+  if (status === 'dispatched') return 'Dispatched';
+  if (status === 'delivered') return 'Delivered';
+  if (status === 'cancelled') return 'Cancelled';
+  const all = plan?.installments || [];
+  return `${all.filter((i) => i.status === 'paid').length}/${all.length || 1} Paid`;
+}
+
+function planStatusTone(plan) {
+  const status = plan?.financials?.status;
+  if (PAID_STATUSES.includes(status)) return 'border-emerald-200 bg-ok-bg text-ok-fg';
+  if (status === 'pre_closed') return 'border-purple-200 bg-purple-50 text-purple-700';
+  if (status === 'cancelled') return 'border-red-200 bg-bad-bg text-bad-fg';
+  return 'border-amber-200 bg-warn-bg text-warn-fg';
 }
 
 function fmtDate(str) {
@@ -73,15 +125,18 @@ export default function DgrpAdminPage() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   const baseUrl = BACKEND_URL;
-  const router = useRouter();
   const [authError, setAuthError] = useState('');
 
-  const signOutAndBack = () => {
-    clearAdminToken();
-    localStorage.removeItem('lucira_admin_auth');
-    localStorage.removeItem('lucira_admin_role');
-    router.push('/');
-  };
+  // Unlock in place: get a backend token with the Lock & Key password without leaving the session.
+  const [unlockUser, setUnlockUser] = useState('admin');
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState('');
+
+  useEffect(() => {
+    const role = localStorage.getItem('lucira_admin_role');
+    if (role === 'admin' || role === 'cro') setUnlockUser(role);
+  }, []);
 
   const fetchData = useCallback(async () => {
     try {
@@ -129,6 +184,24 @@ export default function DgrpAdminPage() {
     fetchData();
   }, [fetchData]);
 
+  const handleUnlock = async (e) => {
+    e.preventDefault();
+    if (!unlockUser.trim() || !unlockPassword) return;
+    setUnlocking(true);
+    setUnlockError('');
+    const session = await backendLogin(unlockUser.trim(), unlockPassword);
+    setUnlocking(false);
+    if (!session) {
+      setUnlockError('That did not work. Check the username and the Lock & Key password (not the old dashboard one).');
+      return;
+    }
+    saveAdminToken(session.token, session.expires_at);
+    setUnlockPassword('');
+    setAuthError('');
+    toast.success('Lock & Key unlocked');
+    fetchData();
+  };
+
   // Update status (e.g. fulfill / dispatch)
   const handleUpdateStatus = async (planId, newStatus) => {
     try {
@@ -161,24 +234,52 @@ export default function DgrpAdminPage() {
     }
   };
 
+  const hasStats = Boolean(stats);
+  const collected = Number(stats?.total_collected || 0);
+  const pending = Number(stats?.total_pending || 0);
+  const collectedPct = collected + pending > 0 ? Math.round((collected / (collected + pending)) * 100) : 0;
+  const isFiltered = statusFilter !== 'all' || search.trim() !== '';
+  // The installment a pay link is for: the earliest unpaid one of an active plan.
+  const nextPending =
+    selectedPlan?.financials?.status === 'active'
+      ? selectedPlan?.installments?.find((i) => i.status === 'pending') || null
+      : null;
+
+  // A number from stats, a shimmer while the first load runs, or a dash when there is no data.
+  const statValue = (value, prefix = '') =>
+    hasStats ? (
+      `${prefix}${fmtPrice(value)}`
+    ) : loading ? (
+      <span className="inline-block h-7 w-16 rounded-md bg-hairline-soft animate-pulse align-middle" />
+    ) : (
+      <span className="font-normal text-ink-muted/60">—</span>
+    );
+
+  const clearFilters = () => {
+    setStatusFilter('all');
+    setSearch('');
+    setSearchOpen(false);
+  };
+
   return (
-    <div className="space-y-8 p-6 md:p-8">
+    <div className="space-y-6 p-6 md:p-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 flex items-center gap-2.5">
-            <Coins className="text-amber-600" size={26} />
+          <h1 className="admin-title flex items-center gap-2.5">
+            <Coins className="text-primary" size={26} />
             DGRP (Lock &amp; Key) Plans
           </h1>
-          <p className="text-sm text-zinc-500 mt-1">
+          <p className="admin-subtitle">
             Manage Double Gold Rate Protection customer enrollments, payment schedules, and pre-closures.
           </p>
         </div>
 
         <Button
           onClick={fetchData}
+          disabled={loading}
           variant="outline"
-          className="flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+          className="flex items-center gap-2 self-start cursor-pointer"
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           Refresh
@@ -186,107 +287,191 @@ export default function DgrpAdminPage() {
       </div>
 
       {authError && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <span>{authError}</span>
+        <div
+          role="alert"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-warn-bg px-4 py-3"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            {authError === AUTH_MESSAGE ? (
+              <Lock size={18} className="mt-0.5 shrink-0 text-warn-fg" />
+            ) : (
+              <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warn-fg" />
+            )}
+            <div className="min-w-0">
+              <p className="text-sm text-amber-900">{authError}</p>
+              {authError === AUTH_MESSAGE && unlockError && (
+                <p className="mt-1 text-xs font-medium text-bad-fg">{unlockError}</p>
+              )}
+            </div>
+          </div>
           {authError === AUTH_MESSAGE && (
-            <Button onClick={signOutAndBack} variant="outline" className="self-start sm:self-auto cursor-pointer">
-              Sign out
-            </Button>
+            <form onSubmit={handleUnlock} className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+              <Input
+                aria-label="Username"
+                value={unlockUser}
+                onChange={(e) => setUnlockUser(e.target.value)}
+                autoComplete="username"
+                className="h-9 w-full sm:w-28 text-xs rounded-xl bg-panel border-amber-200"
+              />
+              <Input
+                type="password"
+                aria-label="Lock & Key password"
+                placeholder="Lock & Key password"
+                value={unlockPassword}
+                onChange={(e) => {
+                  setUnlockPassword(e.target.value);
+                  if (unlockError) setUnlockError('');
+                }}
+                // "new-password" stops the browser filling in the saved old dashboard password,
+                // which the backend never accepts.
+                autoComplete="new-password"
+                className="h-9 w-full sm:w-48 text-xs rounded-xl bg-panel border-amber-200"
+              />
+              <Button
+                type="submit"
+                disabled={unlocking || !unlockUser.trim() || !unlockPassword}
+                className="h-9 gap-1.5 rounded-xl bg-[#5A413F] text-white hover:bg-[#463231] cursor-pointer"
+              >
+                {unlocking ? <Loader2 size={14} className="animate-spin" /> : <Lock size={14} />}
+                Unlock
+              </Button>
+            </form>
           )}
         </div>
       )}
 
-      {/* KPI Stats Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-1 shadow-xs">
-          <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Total Plans</span>
-          <p className="text-2xl font-bold text-zinc-900">{stats?.total_plans || 0}</p>
-          <span className="text-[10px] text-zinc-500 font-medium">All customer locks</span>
+      {/* Plan counts — each card filters the list below */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+        {[
+          { id: 'all', label: 'Total plans', value: stats?.total_plans, hint: 'All customer locks', icon: Layers, tone: 'neutral' },
+          { id: 'active', label: 'Active', value: stats?.active_plans, hint: 'Ongoing EMIs', icon: Activity, tone: 'ok' },
+          { id: 'defaulter', label: 'Defaulters', value: stats?.defaulter_plans, hint: 'Past 10-day grace', icon: AlertTriangle, tone: 'bad' },
+          { id: 'pre_closed', label: 'Pre-closed', value: stats?.preclosed_plans, hint: 'Closed at lowest rate', icon: Lock, tone: 'purple' },
+          { id: 'cancelled', label: 'Cancelled', value: stats?.cancelled_plans, hint: 'Cancelled orders', icon: Ban, tone: 'neutral' },
+        ].map((card) => {
+          const Icon = card.icon;
+          const selected = statusFilter === card.id;
+          const alarm = card.tone === 'bad' && Number(card.value) > 0;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => setStatusFilter(card.id)}
+              className={`text-left rounded-2xl border p-4 shadow-panel transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                selected
+                  ? 'border-primary ring-1 ring-primary bg-panel'
+                  : alarm
+                  ? 'border-red-200 bg-bad-bg/50 hover:bg-bad-bg'
+                  : 'border-hairline bg-panel hover:border-ink-muted/50'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">{card.label}</span>
+                <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${TONE_CHIP[card.tone]}`}>
+                  <Icon size={16} />
+                </span>
+              </div>
+              <p className={`mt-1 text-2xl font-bold tabular-nums ${alarm ? 'text-bad-fg' : 'text-ink'}`}>
+                {statValue(card.value)}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-muted">{card.hint}</p>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Collections summary */}
+      <div className="rounded-2xl border border-hairline bg-panel p-5 shadow-panel">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <Wallet size={16} className="text-primary" />
+            Collections
+          </h2>
+          {hasStats && collected + pending > 0 && (
+            <span className="text-xs text-ink-muted tabular-nums">
+              {collectedPct}% collected · {100 - collectedPct}% pending
+            </span>
+          )}
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-1 shadow-xs">
-          <span className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">Active Plans</span>
-          <p className="text-2xl font-bold text-emerald-600">{stats?.active_plans || 0}</p>
-          <span className="text-[10px] text-zinc-500 font-medium">Ongoing EMIs</span>
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-hairline-soft">
+          {[
+            { label: 'Total locked value', value: stats?.total_locked_value, hint: 'Total jewelry value', dot: null },
+            { label: 'Collected', value: stats?.total_collected, hint: 'Advance + EMIs paid', dot: 'bg-emerald-500' },
+            { label: 'Pending balance', value: stats?.total_pending, hint: 'Remaining to collect', dot: 'bg-hairline' },
+          ].map((m) => (
+            <div key={m.label} className="sm:px-5 sm:first:pl-0 sm:last:pr-0">
+              <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                {m.dot && <span className={`size-2 rounded-full ${m.dot}`} />}
+                {m.label}
+              </span>
+              <p className="mt-1 text-xl font-bold tabular-nums text-ink">{statValue(m.value, '₹')}</p>
+              <p className="mt-0.5 text-xs text-ink-muted">{m.hint}</p>
+            </div>
+          ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setStatusFilter('defaulter')}
-          className="text-left rounded-2xl border border-red-200/80 bg-red-50/40 hover:bg-red-50 p-4 space-y-1 shadow-xs transition-colors cursor-pointer"
-        >
-          <span className="text-[11px] font-bold text-red-600 uppercase tracking-wider">Defaulters</span>
-          <p className="text-2xl font-bold text-red-600">{stats?.defaulter_plans || 0}</p>
-          <span className="text-[10px] text-red-600/80 font-medium">Past 10d grace</span>
-        </button>
-
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-1 shadow-xs">
-          <span className="text-[11px] font-bold text-purple-600 uppercase tracking-wider">Pre-Closed</span>
-          <p className="text-2xl font-bold text-purple-600">{stats?.preclosed_plans || 0}</p>
-          <span className="text-[10px] text-zinc-500 font-medium">Lowest rate closed</span>
-        </div>
-
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-1 shadow-xs">
-          <span className="text-[11px] font-bold text-red-600 uppercase tracking-wider">Cancelled</span>
-          <p className="text-2xl font-bold text-red-600">{stats?.cancelled_plans || 0}</p>
-          <span className="text-[10px] text-zinc-500 font-medium">Cancelled orders</span>
-        </div>
-
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-1 shadow-xs">
-          <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Total Locked Value</span>
-          <p className="text-xl font-bold text-zinc-900">₹{fmtPrice(stats?.total_locked_value)}</p>
-          <span className="text-[10px] text-zinc-500 font-medium">Total jewelry value</span>
-        </div>
-
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-1 shadow-xs">
-          <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">Collected</span>
-          <p className="text-xl font-bold text-amber-700">₹{fmtPrice(stats?.total_collected)}</p>
-          <span className="text-[10px] text-zinc-500 font-medium">Advance + EMIs paid</span>
-        </div>
-
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-1 shadow-xs">
-          <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Pending Balance</span>
-          <p className="text-xl font-bold text-zinc-900">₹{fmtPrice(stats?.total_pending)}</p>
-          <span className="text-[10px] text-zinc-500 font-medium">Remaining to collect</span>
+        <div className="mt-5 h-2 overflow-hidden rounded-full bg-hairline-soft">
+          <div
+            className="h-full rounded-full bg-emerald-500 transition-[width] duration-500"
+            style={{ width: `${hasStats ? collectedPct : 0}%` }}
+          />
         </div>
       </div>
 
       {/* Filters & Search */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-zinc-200">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 bg-panel p-3 rounded-2xl border border-hairline shadow-panel">
         {/* Status Tabs */}
-        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+        <div className="flex items-center gap-1 flex-wrap min-w-0">
           {[
-            { id: 'all', label: 'All Plans' },
-            { id: 'active', label: 'Active' },
-            {
-              id: 'defaulter',
-              label: stats?.defaulter_plans ? `Defaulters (${stats.defaulter_plans})` : 'Defaulters',
-            },
+            { id: 'all', label: 'All Plans', count: stats?.total_plans },
+            { id: 'active', label: 'Active', count: stats?.active_plans },
+            { id: 'defaulter', label: 'Defaulters', count: stats?.defaulter_plans, alarm: true },
             { id: 'completed', label: 'Fully Paid' },
-            { id: 'pre_closed', label: 'Pre-Closed' },
+            { id: 'pre_closed', label: 'Pre-Closed', count: stats?.preclosed_plans },
             { id: 'dispatched', label: 'Dispatched' },
             { id: 'delivered', label: 'Delivered' },
-            { id: 'cancelled', label: 'Cancelled' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setStatusFilter(tab.id)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                statusFilter === tab.id
-                  ? 'bg-[#5A413F] text-white shadow-xs'
-                  : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+            { id: 'cancelled', label: 'Cancelled', count: stats?.cancelled_plans },
+          ].map((tab) => {
+            const selected = statusFilter === tab.id;
+            const showCount = hasStats && tab.count !== undefined && tab.count !== null;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setStatusFilter(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  selected
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-ink-soft hover:bg-hairline-soft hover:text-ink'
+                }`}
+              >
+                {tab.label}
+                {showCount && (
+                  <span
+                    className={`min-w-5 rounded-md px-1.5 py-px text-center text-[10px] font-bold tabular-nums ${
+                      selected
+                        ? 'bg-white/20 text-white'
+                        : tab.alarm && Number(tab.count) > 0
+                        ? 'bg-bad-bg text-bad-fg'
+                        : 'bg-hairline-soft text-ink-muted'
+                    }`}
+                  >
+                    {fmtPrice(tab.count)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         {/* Expandable Search */}
         <div className="flex items-center shrink-0 ml-auto">
           {searchOpen || search ? (
             <div className="relative w-64 sm:w-72 transition-all duration-200">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" size={16} />
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" size={16} />
               <Input
                 ref={searchInputRef}
                 value={search}
@@ -301,7 +486,7 @@ export default function DgrpAdminPage() {
                   }
                 }}
                 placeholder="Search code, customer, mobile, SKU..."
-                className="pl-9 pr-8 h-9 text-xs rounded-xl bg-zinc-50/70 border-zinc-200"
+                className="pl-9 pr-8 h-9 text-xs rounded-xl bg-field border-hairline"
               />
               <button
                 type="button"
@@ -311,7 +496,7 @@ export default function DgrpAdminPage() {
                   setSearch('');
                   setSearchOpen(false);
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 p-0.5 rounded-md cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink p-0.5 rounded-md cursor-pointer"
               >
                 <X size={14} />
               </button>
@@ -322,7 +507,7 @@ export default function DgrpAdminPage() {
               aria-label="Search plans"
               title="Search plans"
               onClick={() => setSearchOpen(true)}
-              className="flex items-center justify-center h-9 w-9 rounded-xl border border-zinc-200 bg-zinc-50/70 text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
+              className="flex items-center justify-center h-9 w-9 rounded-xl border border-hairline bg-field text-ink-soft hover:text-ink hover:bg-hairline-soft transition-colors cursor-pointer"
             >
               <Search size={16} />
             </button>
@@ -331,17 +516,40 @@ export default function DgrpAdminPage() {
       </div>
 
       {/* Plans Table */}
-      <div className="rounded-2xl border border-zinc-200 bg-white overflow-hidden shadow-xs">
+      <div className="rounded-2xl border border-hairline bg-panel overflow-hidden shadow-panel">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 gap-3">
-            <Loader2 className="animate-spin text-[#5A413F]" size={32} />
-            <p className="text-xs font-bold uppercase tracking-widest text-zinc-400">Loading plans...</p>
+            <Loader2 className="animate-spin text-primary" size={28} />
+            <p className="text-xs font-semibold uppercase tracking-widest text-ink-muted">Loading plans…</p>
           </div>
         ) : plans.length === 0 ? (
-          <div className="py-20 text-center space-y-2">
-            <Coins className="mx-auto text-zinc-300" size={40} />
-            <p className="text-sm font-bold text-zinc-700">No DGRP plans found</p>
-            <p className="text-xs text-zinc-400">Try adjusting your filters or search keywords.</p>
+          <div className="flex flex-col items-center py-16 px-6 text-center">
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-hairline-soft text-ink-muted">
+              {authError ? <AlertTriangle size={22} /> : isFiltered ? <SearchX size={22} /> : <Coins size={22} />}
+            </span>
+            <p className="mt-4 text-sm font-semibold text-ink">
+              {authError === AUTH_MESSAGE
+                ? 'Lock & Key is locked'
+                : authError
+                ? 'Plans could not be loaded'
+                : isFiltered
+                ? 'No plans match this view'
+                : 'No DGRP plans yet'}
+            </p>
+            <p className="mt-1 max-w-sm text-xs text-ink-muted">
+              {authError === AUTH_MESSAGE
+                ? 'Unlock with your Lock & Key password at the top of the page.'
+                : authError
+                ? 'See the message at the top of the page, then press Refresh.'
+                : isFiltered
+                ? 'Try another status or search term.'
+                : 'Plans appear here once customers enroll in Lock & Key.'}
+            </p>
+            {!authError && isFiltered && (
+              <Button variant="outline" size="sm" onClick={clearFilters} className="mt-4 cursor-pointer">
+                Clear filters
+              </Button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -523,31 +731,53 @@ export default function DgrpAdminPage() {
         )}
       </div>
 
-      {/* Plan Detail Modal */}
+      {/* Plan Detail Drawer (slides in from the right) */}
+      <style>{`@keyframes dgrpDrawerIn { from { transform: translateX(100%); } to { transform: translateX(0); } }`}</style>
       <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
-        <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto overflow-x-hidden p-6 rounded-3xl bg-white">
-          <DialogTitle className="text-lg font-bold text-zinc-900 flex flex-wrap items-center justify-between gap-2 pr-8">
-            <span className="flex flex-wrap items-center gap-2">
-              <span>DGRP Plan Details: {selectedPlan?.plan_code}</span>
+        <DialogContent
+          aria-describedby={undefined}
+          className="top-0 right-0 bottom-0 left-auto h-dvh w-full max-w-full sm:max-w-[680px] translate-x-0 translate-y-0 flex flex-col gap-0 overflow-hidden rounded-none sm:rounded-l-3xl border-0 border-l border-hairline p-0 animate-[dgrpDrawerIn_260ms_cubic-bezier(0.32,0.72,0,1)] motion-reduce:animate-none"
+        >
+          {/* Header */}
+          <div className="shrink-0 border-b border-hairline px-6 py-4 pr-16">
+            <DialogTitle className="flex flex-wrap items-center gap-2 text-base font-bold text-ink">
+              <span className="font-mono tracking-tight">{selectedPlan?.plan_code}</span>
+              {selectedPlan?.plan_code && (
+                <button
+                  type="button"
+                  aria-label="Copy plan code"
+                  title="Copy plan code"
+                  onClick={() => copyText(selectedPlan.plan_code, 'Plan code copied')}
+                  className="grid size-7 place-items-center rounded-lg text-ink-muted hover:bg-hairline-soft hover:text-ink cursor-pointer"
+                >
+                  <Copy size={14} />
+                </button>
+              )}
+              {selectedPlan && (
+                <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${planStatusTone(selectedPlan)}`}>
+                  <span className="size-1.5 rounded-full bg-current" />
+                  {planStatusLabel(selectedPlan)}
+                </span>
+              )}
               {selectedPlan?.is_defaulter && selectedPlan?.financials?.status !== 'cancelled' && (
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
+                <span className="rounded-full border border-red-200 bg-bad-bg px-2.5 py-0.5 text-[11px] font-bold text-bad-fg">
                   Defaulter
                 </span>
               )}
-            </span>
-            {selectedPlan?.shopify_order_name && (
-              <span className="text-xs font-semibold text-zinc-600 bg-zinc-100 border border-zinc-200 px-2.5 py-1 rounded-lg">
-                Order {selectedPlan.shopify_order_name}
-              </span>
-            )}
-          </DialogTitle>
+            </DialogTitle>
+            <p className="mt-1 text-xs text-ink-muted">
+              Enrolled {fmtDate(selectedPlan?.created_at)}
+              {selectedPlan?.shopify_order_name ? ` · Shopify order ${selectedPlan.shopify_order_name}` : ''}
+            </p>
+          </div>
 
           {selectedPlan && (
-            <div className="space-y-5 pt-2 text-xs">
+            <>
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-6 py-5 space-y-5 text-xs">
               {/* Product & Rate Overview */}
-              <div className="flex flex-col sm:flex-row gap-4 sm:items-center justify-between bg-zinc-50 p-4 rounded-2xl border border-zinc-100">
+              <div className="rounded-2xl border border-hairline bg-panel-alt p-4">
                 <div className="flex gap-4 items-center min-w-0">
-                  <div className="relative size-16 shrink-0 overflow-hidden rounded-xl bg-white border border-zinc-200 p-1">
+                  <div className="relative size-16 shrink-0 overflow-hidden rounded-xl bg-panel border border-hairline p-1">
                     {selectedPlan.product?.image ? (
                       <Image
                         src={selectedPlan.product.image}
@@ -557,35 +787,52 @@ export default function DgrpAdminPage() {
                         unoptimized
                       />
                     ) : (
-                      <Coins size={24} className="text-zinc-400 m-auto" />
+                      <Coins size={24} className="text-ink-muted m-auto" />
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h4 className="font-bold text-sm text-zinc-900">{selectedPlan.product?.title}</h4>
-                    <p className="text-zinc-500">
+                    <h4 className="font-bold text-sm text-ink">{selectedPlan.product?.title}</h4>
+                    <p className="text-ink-soft">
                       SKU: {selectedPlan.product?.sku || 'N/A'} · {selectedPlan.product?.metal_purity}{' '}
                       {selectedPlan.product?.metal_color}
                       {selectedPlan.product?.metal_weight ? ` · ${selectedPlan.product.metal_weight}g` : ''}
                     </p>
-                    <p className="text-[#5A413F] font-bold mt-0.5">
+                    <p className="text-primary font-bold mt-0.5">
                       Locked Gold Rate: ₹{fmtPrice(selectedPlan.financials?.locked_gold_rate)}/gm
                     </p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3 sm:text-right border-t sm:border-t-0 pt-3 sm:pt-0 border-zinc-200/70 shrink-0">
+                <div className="mt-4 grid grid-cols-3 gap-3 border-t border-hairline pt-4">
                   <div>
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Total Value</span>
-                    <span className="font-bold text-zinc-900">₹{fmtPrice(selectedPlan.financials?.original_product_price)}</span>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-muted">Total Value</span>
+                    <span className="text-sm font-bold tabular-nums text-ink">₹{fmtPrice(selectedPlan.financials?.original_product_price)}</span>
                   </div>
                   <div>
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Paid</span>
-                    <span className="font-bold text-emerald-700">₹{fmtPrice(selectedPlan.financials?.total_paid)}</span>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-muted">Paid</span>
+                    <span className="text-sm font-bold tabular-nums text-emerald-700">₹{fmtPrice(selectedPlan.financials?.total_paid)}</span>
                   </div>
                   <div>
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Pending</span>
-                    <span className="font-bold text-amber-700">₹{fmtPrice(selectedPlan.financials?.amount_pending)}</span>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-muted">Pending</span>
+                    <span className="text-sm font-bold tabular-nums text-amber-700">₹{fmtPrice(selectedPlan.financials?.amount_pending)}</span>
                   </div>
+                </div>
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-hairline-soft">
+                  <div
+                    className="h-full rounded-full bg-emerald-500"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          (((selectedPlan.financials?.original_product_price || 0) -
+                            (selectedPlan.financials?.amount_pending ?? 0)) /
+                            (selectedPlan.financials?.original_product_price || 1)) *
+                            100
+                        )
+                      )}%`,
+                    }}
+                  />
                 </div>
               </div>
 
@@ -737,11 +984,23 @@ export default function DgrpAdminPage() {
 
               {/* Installments Ledger */}
               <div className="space-y-2">
-                <span className="text-[11px] font-bold text-zinc-900 uppercase tracking-wider">
-                  Payment History &amp; Installments Ledger
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-ink uppercase tracking-wider">
+                    Payment History &amp; Installments Ledger
+                  </span>
+                  {nextPending && (
+                    <a
+                      href={planPayUrl(selectedPlan)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      Open on website <ExternalLink size={12} />
+                    </a>
+                  )}
+                </div>
 
-                <div className="rounded-2xl border border-zinc-200 overflow-x-auto">
+                <div className="rounded-2xl border border-hairline overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-zinc-50 text-[10px] font-bold text-zinc-400 uppercase border-b border-zinc-100">
                       <tr>
@@ -801,8 +1060,25 @@ export default function DgrpAdminPage() {
                               )}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 font-mono text-[10px] text-zinc-400 truncate max-w-[120px]">
-                            {ins.razorpay_payment_id || '—'}
+                          <td className="py-2.5 px-3">
+                            {ins.razorpay_payment_id ? (
+                              <span className="block font-mono text-[10px] text-ink-muted truncate max-w-[140px]">
+                                {ins.razorpay_payment_id}
+                              </span>
+                            ) : nextPending && ins.installment_number === nextPending.installment_number ? (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(planPayUrl(selectedPlan), 'Payment link copied')}
+                                  title={planPayUrl(selectedPlan)}
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-hairline bg-panel px-2 py-1 text-[11px] font-semibold text-ink-soft hover:bg-hairline-soft hover:text-ink cursor-pointer"
+                                >
+                                  <Link2 size={12} /> Copy link
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-ink-muted">—</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -842,9 +1118,11 @@ export default function DgrpAdminPage() {
                 </div>
               )}
 
-              {/* Status Action Controls */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-zinc-100">
-                <span className="font-bold text-zinc-700">Order &amp; Fulfillment Status:</span>
+            </div>
+
+              {/* Status Action Controls (fixed footer) */}
+              <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-hairline bg-panel px-6 py-4 text-xs">
+                <span className="font-bold text-ink-soft">Order &amp; Fulfillment</span>
                 <div className="flex flex-wrap gap-2">
                   {selectedPlan.financials?.status !== 'cancelled' ? (
                     <>
@@ -902,7 +1180,7 @@ export default function DgrpAdminPage() {
                   )}
                 </div>
               </div>
-            </div>
+            </>
           )}
         </DialogContent>
       </Dialog>
