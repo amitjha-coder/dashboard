@@ -32,6 +32,7 @@ import {
   Route,
   Wand2,
   Activity,
+  Clapperboard,
 } from 'lucide-react';
 
 /**
@@ -229,6 +230,12 @@ export const NAV_SECTIONS = [
             description: 'Manage styled video galleries shown for specific collections on product pages.',
           },
           {
+            title: 'Collection Story',
+            icon: Clapperboard,
+            href: '/dashboard/collection-stories',
+            description: 'Video and text section shown on every product page of a chosen collection.',
+          },
+          {
             title: 'From Same Collection',
             icon: Gem,
             href: '/dashboard/from-same-collection',
@@ -331,6 +338,7 @@ export const ROLE_HREFS = {
     '/dashboard/curated-looks',
     '/dashboard/styled-videos',
     '/dashboard/styled-videos-collection',
+    '/dashboard/collection-stories',
     '/dashboard/from-same-collection',
     '/dashboard/smart-collection',
     '/dashboard/product-insights',
