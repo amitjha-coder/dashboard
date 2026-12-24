@@ -14,7 +14,7 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Lock, User } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { backendLogin, saveAdminToken, clearAdminToken } from '../lib/adminSession';
+import { backendSignIn, saveAdminToken, clearAdminToken, allowAdminWithoutToken, adminMustSignInAgain } from '../lib/adminSession';
 
 export default function LoginPage() {
   const [isOpen, setIsOpen] = useState(false);
@@ -25,7 +25,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     setIsOpen(true);
-    if (localStorage.getItem('lucira_admin_auth') === 'true') {
+    if (localStorage.getItem('lucira_admin_auth') === 'true' && !adminMustSignInAgain()) {
       router.push('/dashboard');
     }
   }, [router]);
@@ -34,9 +34,10 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
 
-    // 1) Backend login (new passwords from the backend's DASHBOARD_USERS). Its token is what
-    //    backend admin routes such as Lock & Key (DGRP) require.
-    const session = await backendLogin(username.trim(), password);
+    // 1) Backend login (the backend's DASHBOARD_USERS). Its token is what backend admin routes
+    //    such as 6-Hour Delivery, Collection Story and Lock & Key (DGRP) require.
+    const name = username.trim();
+    const { session, status, error } = await backendSignIn(name, password);
     if (session) {
       saveAdminToken(session.token, session.expires_at);
       localStorage.setItem('lucira_admin_auth', 'true');
@@ -47,20 +48,33 @@ export default function LoginPage() {
       return;
     }
 
-    // 2) Legacy browser-only login: opens the other dashboard pages, but gives no backend token,
-    //    so pages that need one (Lock & Key) ask for a sign-in with the new password.
     clearAdminToken();
+
+    // Admin always signs in through the backend, so a signed-in admin can open every page.
+    // Only a backend without an admin login (503, e.g. local development) falls through.
+    const backendHasNoLogin = status === 503 && error === 'Dashboard login is not configured';
+    if (name === 'admin' && !backendHasNoLogin) {
+      if (status === 401) toast.error('Invalid Credentials');
+      else if (status === 429) toast.error(error || 'Too many failed attempts. Try again in 15 minutes.');
+      else toast.error('Could not reach the backend to sign you in. Please try again.');
+      setLoading(false);
+      return;
+    }
+
+    // 2) Browser-only login for marketing and cro. It gives no backend token, so Lock & Key
+    //    asks them for a sign-in of its own.
     const users = {
       admin: { password: 'admin@1985', role: 'admin' },
       marketing: { password: 'marketing@1985', role: 'marketing' },
       cro: { password: 'cro@1985', role: 'cro' }
     };
 
-    const user = users[username];
+    const user = users[name];
 
     if (user && user.password === password) {
       localStorage.setItem('lucira_admin_auth', 'true');
       localStorage.setItem('lucira_admin_role', user.role);
+      if (user.role === 'admin') allowAdminWithoutToken();
       toast.success(`Access Granted (${user.role})`);
       router.push('/dashboard');
     } else {
