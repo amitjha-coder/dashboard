@@ -5,8 +5,15 @@ import { toast } from 'react-toastify';
 import axios from 'axios';
 import { MapPin, Search, Loader2, RefreshCw, FileDown } from 'lucide-react';
 import PincodeTable from './PincodeTable';
+import ExpressDelivery from './ExpressDelivery';
+
+const TABS = [
+  { key: 'serviceable', label: 'Serviceable Areas' },
+  { key: 'express', label: '6-Hour Delivery' },
+];
 
 export default function PincodesDashboard() {
+  const [tab, setTab] = useState('serviceable');
   const [pincodes, setPincodes] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, totalPages: 0 });
   const [loading, setLoading] = useState(true);
@@ -98,6 +105,7 @@ export default function PincodesDashboard() {
            </div>
         </div>
         
+        {tab === 'serviceable' && (
         <div className='flex items-center gap-3'>
            <button className='flex items-center gap-2 bg-panel border border-hairline hover:bg-row-hover px-6 py-3 rounded-[8px] font-bold text-[10px] uppercase tracking-widest text-emerald-600 transition-all'>
              <RefreshCw size={16} /> Refine GPS
@@ -131,8 +139,24 @@ export default function PincodesDashboard() {
              className="hidden" 
            />
         </div>
+        )}
       </div>
 
+      <div className='mb-6 flex gap-6 border-b border-hairline'>
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type='button'
+            aria-pressed={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={`-mb-px border-b-2 pb-3 text-sm font-semibold transition-colors ${tab === t.key ? 'border-ink text-ink' : 'border-transparent text-ink-soft hover:text-ink'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'express' ? <ExpressDelivery /> : (
       <div className='bg-panel rounded-[8px] border border-hairline-soft shadow-xl shadow-zinc-100/50 overflow-hidden'>
         <div className='p-6 border-b border-zinc-50 flex items-center justify-between gap-4 bg-white/50 backdrop-blur-sm'>
           <h2 className='text-xl font-bold text-ink italic font-figtree'>Serviceable Areas</h2>
@@ -154,6 +178,7 @@ export default function PincodesDashboard() {
           onPageChange={(p) => fetchPincodes(p, query)} 
         />
       </div>
+      )}
     </div>
   );
 }
