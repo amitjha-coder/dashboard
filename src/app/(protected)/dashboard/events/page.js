@@ -81,7 +81,7 @@ export default function EventsPage() {
   }, []);
 
   // Opens/closes today's windows immediately instead of waiting for the
-  // daily 09:00 IST pass. Reads every customer's saved dates, so it takes
+  // daily 10:00 IST pass. Reads every customer's saved dates, so it takes
   // a moment.
   const handleSync = async (rule) => {
     setSyncingId(rule.id);
@@ -279,7 +279,7 @@ function WebEngageRemindersPanel({ eventStatus, previewData, previewingEvents, s
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-ink">WebEngage Reminders</h2>
             <p className="text-xs text-ink-soft" style={{ fontSize: "12px", color: "rgb(165, 165, 165)" }}>
-              Sends birthday_reminder and anniversary_reminder daily at 09:00 IST for T-21, T-14, T-7, T-3, and T-day.
+              Sends birthday_reminder and anniversary_reminder daily at 10:00 IST for T-21, T-14, T-7, T-3, and T-day.
             </p>
           </div>
         </div>
