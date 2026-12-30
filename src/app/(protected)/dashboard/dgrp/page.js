@@ -138,12 +138,13 @@ export default function DgrpAdminPage() {
     if (role === 'admin' || role === 'cro') setUnlockUser(role);
   }, []);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async ({ forceSync = false } = {}) => {
     try {
       setLoading(true);
+      const syncQs = forceSync ? '&force=1' : '';
       const [statsRes, plansRes] = await Promise.all([
-        fetch(`${baseUrl}/api/dgrp/admin/stats`, { headers: adminAuthHeaders() }),
-        fetch(`${baseUrl}/api/dgrp/admin/plans?status=${statusFilter}&search=${encodeURIComponent(search)}&limit=100`, { headers: adminAuthHeaders() })
+        fetch(`${baseUrl}/api/dgrp/admin/stats${forceSync ? '?force=1' : ''}`, { headers: adminAuthHeaders() }),
+        fetch(`${baseUrl}/api/dgrp/admin/plans?status=${statusFilter}&search=${encodeURIComponent(search)}&limit=100${syncQs}`, { headers: adminAuthHeaders() })
       ]);
 
       const authMsg = (await authErrorFrom(statsRes)) || (await authErrorFrom(plansRes));
@@ -276,7 +277,7 @@ export default function DgrpAdminPage() {
         </div>
 
         <Button
-          onClick={fetchData}
+          onClick={() => fetchData({ forceSync: true })}
           disabled={loading}
           variant="outline"
           className="flex items-center gap-2 self-start cursor-pointer"
