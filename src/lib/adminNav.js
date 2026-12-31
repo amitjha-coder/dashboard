@@ -33,6 +33,7 @@ import {
   Wand2,
   Activity,
   Clapperboard,
+  Truck,
 } from 'lucide-react';
 
 /**
@@ -60,6 +61,12 @@ export const NAV_SECTIONS = [
         icon: Receipt,
         href: '/dashboard/payments',
         description: 'View and track confirmed payments and orders placed through the website.',
+      },
+      {
+        title: 'Order Status',
+        icon: Truck,
+        href: '/dashboard/order-status',
+        description: 'Check Dispatch, Out For Delivery and Delivered orders against the courier, and see which ones do not match.',
       },
       {
         title: 'Abandoned Carts',
@@ -354,6 +361,7 @@ export const ROLE_HREFS = {
   cro: [
     '/dashboard',
     '/dashboard/payments',
+    '/dashboard/order-status',
     '/dashboard/carts',
     '/dashboard/journey-analytics',
     '/dashboard/checkout-funnel', // old URL, redirects to journey-analytics
